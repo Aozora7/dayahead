@@ -1,0 +1,72 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Core Surface Colors (matching Tally) -->
+  <Color x:Key="CanvasBgColor">#141517</Color>
+  <Color x:Key="SurfaceBgColor">#1A1B1E</Color>
+  <Color x:Key="ElevatedBgColor">#25262B</Color>
+  <Color x:Key="HoverBgColor">#2C2E33</Color>
+  <Color x:Key="BorderColor">#373A40</Color>
+  <Color x:Key="SubtleBorderColor">#2C2E33</Color>
+
+  <!-- Typography Colors -->
+  <Color x:Key="TextPrimaryColor">#C1C2C5</Color>
+  <Color x:Key="TextSecondaryColor">#A6A7AB</Color>
+  <Color x:Key="TextMutedColor">#909296</Color>
+  <Color x:Key="TextDimmedColor">#6E7075</Color>
+
+  <!-- Semantic Accents -->
+  <Color x:Key="BrandColor">#1791E8</Color>
+  <Color x:Key="BrandHoverColor">#1A9FFF</Color>
+  <Color x:Key="BrandPressedColor">#137CC9</Color>
+  <Color x:Key="BrandSubtleBgColor">#1A2C3E</Color>
+
+  <Color x:Key="AccentGreenColor">#2D8E50</Color>
+  <Color x:Key="AccentGreenSubtleBgColor">#192E22</Color>
+
+  <Color x:Key="DangerColor">#B33030</Color>
+  <Color x:Key="DangerSubtleBgColor">#331B1B</Color>
+
+  <Color x:Key="WarningColor">#C4841A</Color>
+  <Color x:Key="WarningBrightColor">#DFA638</Color>
+  <Color x:Key="WarningSubtleBgColor">#332814</Color>
+
+  <!-- Brushes -->
+  <SolidColorBrush x:Key="CanvasBgBrush" Color="{StaticResource CanvasBgColor}" />
+  <SolidColorBrush x:Key="SurfaceBgBrush" Color="{StaticResource SurfaceBgColor}" />
+  <SolidColorBrush x:Key="ElevatedBgBrush" Color="{StaticResource ElevatedBgColor}" />
+  <SolidColorBrush x:Key="HoverBgBrush" Color="{StaticResource HoverBgColor}" />
+  <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
+  <SolidColorBrush x:Key="SubtleBorderBrush" Color="{StaticResource SubtleBorderColor}" />
+
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+  <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+  <SolidColorBrush x:Key="TextDimmedBrush" Color="{StaticResource TextDimmedColor}" />
+
+  <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
+  <SolidColorBrush x:Key="BrandHoverBrush" Color="{StaticResource BrandHoverColor}" />
+  <SolidColorBrush x:Key="BrandPressedBrush" Color="{StaticResource BrandPressedColor}" />
+  <SolidColorBrush x:Key="BrandSubtleBgBrush" Color="{StaticResource BrandSubtleBgColor}" />
+
+  <SolidColorBrush x:Key="AccentGreenBrush" Color="{StaticResource AccentGreenColor}" />
+  <SolidColorBrush x:Key="AccentGreenSubtleBgBrush" Color="{StaticResource AccentGreenSubtleBgColor}" />
+
+  <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
+  <SolidColorBrush x:Key="DangerSubtleBgBrush" Color="{StaticResource DangerSubtleBgColor}" />
+
+  <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
+  <SolidColorBrush x:Key="WarningBrightBrush" Color="{StaticResource WarningBrightColor}" />
+  <SolidColorBrush x:Key="WarningSubtleBgBrush" Color="{StaticResource WarningSubtleBgColor}" />
+
+  <!-- Fonts -->
+  <FontFamily x:Key="UiFont">Inter, Segoe UI, sans-serif</FontFamily>
+  <FontFamily x:Key="NumFont">Inter, Segoe UI Variable Text, Segoe UI, sans-serif</FontFamily>
+  <FontFamily x:Key="MonoFont">Cascadia Code, Consolas, monospace</FontFamily>
+
+  <!-- Fluent Theme Accent Overrides -->
+  <Color x:Key="SystemAccentColor">#1791E8</Color>
+  <Color x:Key="SystemAccentColorDark1">#137CC9</Color>
+  <Color x:Key="SystemAccentColorLight1">#1A9FFF</Color>
+
+</ResourceDictionary>

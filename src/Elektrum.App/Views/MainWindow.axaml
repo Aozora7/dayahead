@@ -1,0 +1,364 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Elektrum.App.ViewModels"
+        xmlns:controls="using:Elektrum.App.Controls"
+        x:Class="Elektrum.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Elektrum — Electricity Usage Analyzer"
+        Width="1360"
+        Height="900"
+        MinWidth="960"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen">
+
+  <Grid RowDefinitions="Auto,*">
+
+    <!-- Top Toolbar Header -->
+    <Border Grid.Row="0"
+            Background="{StaticResource SurfaceBgBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="20,12">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+
+        <!-- Brand & Scope Badge -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Background="{StaticResource BrandSubtleBgBrush}"
+                  BorderBrush="#254C6E"
+                  BorderThickness="1"
+                  CornerRadius="7"
+                  Width="32"
+                  Height="32">
+            <Path Data="{StaticResource IconBolt}"
+                  Stroke="{StaticResource BrandBrush}"
+                  StrokeThickness="1.8"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  Width="17"
+                  Height="17"
+                  Stretch="Uniform"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="1">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Elektrum" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+              <Border Classes="badge badge-warning">
+                <TextBlock Text="Spot price excl. VAT" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningBrightBrush}" />
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding CurrentDirectory}"
+                       Classes="muted"
+                       FontSize="11.5"
+                       MaxWidth="420"
+                       TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding CurrentDirectory, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Period Selector (Center) -->
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding HasData}">
+          <Button Classes="subtle"
+                  Command="{Binding SelectPreviousPeriodCommand}"
+                  IsEnabled="{Binding CanSelectPrevious}"
+                  ToolTip.Tip="Previous period"
+                  Padding="8,7">
+            <Path Classes="icon-stroke" Data="{StaticResource IconChevronLeft}" />
+          </Button>
+
+          <ComboBox ItemsSource="{Binding PeriodOptions}"
+                    SelectedItem="{Binding SelectedPeriod}"
+                    MinWidth="260"
+                    VerticalAlignment="Center" />
+
+          <Button Classes="subtle"
+                  Command="{Binding SelectNextPeriodCommand}"
+                  IsEnabled="{Binding CanSelectNext}"
+                  ToolTip.Tip="Next period"
+                  Padding="8,7">
+            <Path Classes="icon-stroke" Data="{StaticResource IconChevronRight}" />
+          </Button>
+        </StackPanel>
+
+        <!-- Directory Actions (Right) -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="subtle"
+                  Command="{Binding ReloadCommand}"
+                  IsEnabled="{Binding HasData}"
+                  ToolTip.Tip="Reload folder">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Path Classes="icon-stroke" Data="{StaticResource IconRefresh}" />
+              <TextBlock Text="Reload" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button Classes="primary"
+                  Click="OnOpenFolderClick">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon-stroke" Data="{StaticResource IconFolderOpen}" />
+              <TextBlock Text="Open Folder…" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+      </Grid>
+    </Border>
+
+    <!-- Main Content Area -->
+    <Grid Grid.Row="1">
+
+      <!-- Empty State -->
+      <Border IsVisible="{Binding !HasData}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Classes="card"
+              Padding="36,30"
+              MaxWidth="480">
+        <StackPanel Spacing="14" HorizontalAlignment="Center">
+          <Path Data="{StaticResource IconFolderOpen}"
+                Stroke="{StaticResource BrandBrush}"
+                StrokeThickness="1.5"
+                Width="40"
+                Height="40"
+                Stretch="Uniform"
+                HorizontalAlignment="Center" />
+          <TextBlock Text="No Electricity Data Loaded"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding StatusMessage}"
+                     Classes="muted"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap" />
+          <Button Classes="primary"
+                  Click="OnOpenFolderClick"
+                  HorizontalAlignment="Center"
+                  Margin="0,6,0,0">
+            <TextBlock Text="Select Data Folder…" />
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <!-- Dashboard Content -->
+      <ScrollViewer IsVisible="{Binding HasData}"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,18,20,28" Spacing="16">
+
+          <!-- Optional Skipped Files Warning Banner -->
+          <Border IsVisible="{Binding HasWarningBanner}"
+                  Background="{StaticResource WarningSubtleBgBrush}"
+                  BorderBrush="#5C4418"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12,8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Path Data="{StaticResource IconAlertTriangle}"
+                    Stroke="{StaticResource WarningBrightBrush}"
+                    StrokeThickness="1.7"
+                    Width="16"
+                    Height="16"
+                    Stretch="Uniform"
+                    VerticalAlignment="Center" />
+              <TextBlock Text="{Binding WarningBanner}"
+                         Foreground="{StaticResource WarningBrightBrush}"
+                         FontSize="12.5"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+
+          <!-- KPI Summary Strip -->
+          <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="12">
+            <Border Grid.Column="0" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="TOTAL CONSUMPTION" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiTotalKwh}" Classes="kpi-value" Foreground="#4DA8F0" />
+                <TextBlock Text="{Binding KpiAvgDailyKwh}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="ELECTRICITY COST (EXCL. VAT)" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiTotalCost}" Classes="kpi-value" Foreground="{StaticResource WarningBrightBrush}" />
+                <TextBlock Text="{Binding KpiAvgDailyCost}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="WEIGHTED AVG PRICE" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiWeightedPrice}" Classes="kpi-value" Foreground="#20C997" />
+                <TextBlock Text="{Binding KpiMarketPrice}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="3" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="SPOT PRICE RANGE" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiPriceRange}" Classes="kpi-value" />
+                <TextBlock Text="{Binding KpiPriceRangeSub}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="4" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="PEAK HOURLY LOAD" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiPeakLoad}" Classes="kpi-value" Foreground="#9775FA" />
+                <TextBlock Text="{Binding KpiHoursAnalyzed}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- Row 1 Charts: Cost Buckets + Consumption Buckets -->
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+
+            <!-- Chart 1: kWh Consumed by Cost Bucket -->
+            <StackPanel Grid.Column="0" Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="kWh Consumed by Cost Bucket" Classes="section-title" />
+                  <TextBlock Text="Electricity consumed across spot price tiers (€/kWh, excl. VAT)" Classes="muted" />
+                </StackPanel>
+              </Grid>
+              <controls:CartesianChartCard Series="{Binding CostBucketSeries}"
+                                           XAxes="{Binding CostBucketXAxes}"
+                                           YAxes="{Binding CostBucketYAxes}"
+                                           Sections="{Binding CostBucketSections}"
+                                           TooltipProvider="{Binding CostBucketTooltipProvider}"
+                                           HoverStyle="BarHighlight"
+                                           ChartHeight="265" />
+            </StackPanel>
+
+            <!-- Chart 3: Number of Hours by Consumption Bucket -->
+            <StackPanel Grid.Column="1" Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="Hours by Consumption Bucket" Classes="section-title" />
+                  <TextBlock Text="Distribution of clock hours by hourly load band (kWh/h)" Classes="muted" />
+                </StackPanel>
+              </Grid>
+              <controls:CartesianChartCard Series="{Binding ConsumptionBucketSeries}"
+                                           XAxes="{Binding ConsumptionBucketXAxes}"
+                                           YAxes="{Binding ConsumptionBucketYAxes}"
+                                           Sections="{Binding ConsumptionBucketSections}"
+                                           TooltipProvider="{Binding ConsumptionBucketTooltipProvider}"
+                                           HoverStyle="BarHighlight"
+                                           ChartHeight="265" />
+            </StackPanel>
+
+          </Grid>
+
+          <!-- Row 2 Charts: Time of Day + Monthly/Daily Trend -->
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+
+            <!-- Chart 2: Usage by Time of Day -->
+            <StackPanel Grid.Column="0" Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="Usage by Time of Day (00:00 – 23:00)" Classes="section-title" />
+                  <TextBlock Text="Hourly consumption profile across the day" Classes="muted" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Content="Avg / Day"
+                          Classes="pill"
+                          Classes.active="{Binding IsTimeOfDayAvgMode}"
+                          Command="{Binding SetTimeOfDayModeCommand}"
+                          CommandParameter="avg" />
+                  <Button Content="Total kWh"
+                          Classes="pill"
+                          Classes.active="{Binding IsTimeOfDayTotalMode}"
+                          Command="{Binding SetTimeOfDayModeCommand}"
+                          CommandParameter="total" />
+                </StackPanel>
+              </Grid>
+              <controls:CartesianChartCard Series="{Binding TimeOfDaySeries}"
+                                           XAxes="{Binding TimeOfDayXAxes}"
+                                           YAxes="{Binding TimeOfDayYAxes}"
+                                           Sections="{Binding TimeOfDaySections}"
+                                           TooltipProvider="{Binding TimeOfDayTooltipProvider}"
+                                           HoverStyle="BarHighlight"
+                                           ChartHeight="265" />
+            </StackPanel>
+
+            <!-- Chart 4: Monthly / Daily Overview -->
+            <StackPanel Grid.Column="1" Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="{Binding TrendChartTitle}" Classes="section-title" />
+                  <TextBlock Text="{Binding TrendChartSubtitle}" Classes="muted" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Content="kWh"
+                          Classes="pill"
+                          Classes.active="{Binding IsTrendKwh}"
+                          Command="{Binding SetTrendMetricCommand}"
+                          CommandParameter="kwh" />
+                  <Button Content="Cost (€)"
+                          Classes="pill"
+                          Classes.active="{Binding IsTrendCost}"
+                          Command="{Binding SetTrendMetricCommand}"
+                          CommandParameter="cost" />
+                  <Button Content="Avg €/kWh"
+                          Classes="pill"
+                          Classes.active="{Binding IsTrendPrice}"
+                          Command="{Binding SetTrendMetricCommand}"
+                          CommandParameter="price" />
+                </StackPanel>
+              </Grid>
+              <controls:CartesianChartCard Series="{Binding TrendSeries}"
+                                           XAxes="{Binding TrendXAxes}"
+                                           YAxes="{Binding TrendYAxes}"
+                                           Sections="{Binding TrendSections}"
+                                           TooltipProvider="{Binding TrendTooltipProvider}"
+                                           HoverStyle="BarHighlight"
+                                           ChartHeight="265" />
+            </StackPanel>
+
+          </Grid>
+
+          <!-- Monthly Breakdown Table -->
+          <StackPanel Spacing="8" Margin="0,4,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="1">
+                <TextBlock Text="Loaded Months" Classes="section-title" />
+                <TextBlock Text="Click any month row to inspect it individually" Classes="muted" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Content="Show All Combined"
+                      Classes="subtle"
+                      Command="{Binding SelectAllCombinedCommand}"
+                      VerticalAlignment="Center" />
+            </Grid>
+
+            <DataGrid ItemsSource="{Binding MonthlyRows}"
+                      SelectedItem="{Binding SelectedMonthlyRow}"
+                      IsReadOnly="True"
+                      AutoGenerateColumns="False"
+                      CanUserResizeColumns="True"
+                      CanUserSortColumns="True"
+                      MaxHeight="340">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Month" Binding="{Binding DisplayLabel}" Width="*" />
+                <DataGridTextColumn Header="Source File" Binding="{Binding FileName}" Width="*" />
+                <DataGridTextColumn Header="Hours" Binding="{Binding HoursText}" Width="Auto" />
+                <DataGridTextColumn Header="Consumption" Binding="{Binding KwhText}" Width="*" />
+                <DataGridTextColumn Header="Spot Cost (excl. VAT)" Binding="{Binding CostText}" Width="*" />
+                <DataGridTextColumn Header="Weighted Avg" Binding="{Binding WeightedAvgPriceText}" Width="*" />
+                <DataGridTextColumn Header="Market Avg" Binding="{Binding MarketAvgPriceText}" Width="*" />
+                <DataGridTextColumn Header="Peak Hour" Binding="{Binding PeakLoadText}" Width="*" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+  </Grid>
+</Window>

@@ -1,0 +1,10 @@
+/data/
+bin/
+obj/
+publish/
+.vs/
+*.user
+*.suo
+*.db
+*.db-shm
+*.db-wal
