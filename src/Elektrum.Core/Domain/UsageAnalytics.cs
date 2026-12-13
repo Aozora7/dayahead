@@ -48,6 +48,16 @@ public sealed record ConsumptionBucketPoint(
     double TotalKwh,
     double TotalCostEur);
 
+public sealed record ContinuousDistributionPoint(
+    double X,
+    double BinStart,
+    double BinEnd,
+    double Value,
+    double SharePct,
+    double Hours,
+    double TotalKwh,
+    double TotalCostEur);
+
 public sealed record PeriodTrendPoint(
     string Key,
     string Label,
@@ -317,6 +327,108 @@ public static class UsageAnalytics
                 Label: defs[i].Label,
                 Hours: hourCounts[i],
                 ShareOfHoursPct: pct,
+                TotalKwh: kwhSums[i],
+                TotalCostEur: costSums[i]));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Computes a uniform continuous-X distribution of kWh consumed by spot price (€/kWh).
+    /// </summary>
+    public static List<ContinuousDistributionPoint> ComputePriceDistribution(
+        IReadOnlyList<UsageInterval> intervals,
+        double stepEur = 0.01)
+    {
+        if (intervals.Count == 0 || stepEur <= 0)
+            return [];
+
+        double minPrice = intervals.Min(i => i.SpotPriceEurPerKwh);
+        double maxPrice = intervals.Max(i => i.SpotPriceEurPerKwh);
+
+        int minBin = (int)Math.Floor(Math.Min(0, minPrice) / stepEur);
+        int maxBin = (int)Math.Floor(maxPrice / stepEur);
+        int binCount = Math.Max(1, maxBin - minBin + 1);
+
+        var kwhSums = new double[binCount];
+        var costSums = new double[binCount];
+        var hourSums = new double[binCount];
+        double grandKwh = 0;
+
+        foreach (var item in intervals)
+        {
+            int bin = Math.Clamp((int)Math.Floor(item.SpotPriceEurPerKwh / stepEur) - minBin, 0, binCount - 1);
+            kwhSums[bin] += item.ConsumptionKwh;
+            costSums[bin] += item.CalculatedCostEur;
+            hourSums[bin] += item.DurationHours;
+            grandKwh += item.ConsumptionKwh;
+        }
+
+        var result = new List<ContinuousDistributionPoint>(binCount);
+        for (int i = 0; i < binCount; i++)
+        {
+            double start = Math.Round((minBin + i) * stepEur, 4);
+            double end = Math.Round(start + stepEur, 4);
+            double center = Math.Round(start + stepEur * 0.5, 4);
+            double pct = grandKwh > 0 ? (kwhSums[i] / grandKwh) * 100.0 : 0;
+
+            result.Add(new ContinuousDistributionPoint(
+                X: center,
+                BinStart: start,
+                BinEnd: end,
+                Value: kwhSums[i],
+                SharePct: pct,
+                Hours: hourSums[i],
+                TotalKwh: kwhSums[i],
+                TotalCostEur: costSums[i]));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Computes a uniform continuous-X distribution of clock hours by hourly consumption (kWh/h).
+    /// </summary>
+    public static List<ContinuousDistributionPoint> ComputeConsumptionDistribution(
+        IReadOnlyList<UsageInterval> intervals,
+        double stepKwh = 0.05)
+    {
+        var hourly = AggregateToClockHours(intervals);
+        if (hourly.Count == 0 || stepKwh <= 0)
+            return [];
+
+        double maxKwh = hourly.Max(h => h.Kwh);
+        int binCount = Math.Max(1, (int)Math.Floor(maxKwh / stepKwh) + 1);
+
+        var hourCounts = new int[binCount];
+        var kwhSums = new double[binCount];
+        var costSums = new double[binCount];
+        int totalHours = hourly.Count;
+
+        foreach (var (_, kwh, cost) in hourly)
+        {
+            int bin = Math.Clamp((int)Math.Floor(Math.Max(0, kwh) / stepKwh), 0, binCount - 1);
+            hourCounts[bin]++;
+            kwhSums[bin] += kwh;
+            costSums[bin] += cost;
+        }
+
+        var result = new List<ContinuousDistributionPoint>(binCount);
+        for (int i = 0; i < binCount; i++)
+        {
+            double start = Math.Round(i * stepKwh, 4);
+            double end = Math.Round(start + stepKwh, 4);
+            double center = Math.Round(start + stepKwh * 0.5, 4);
+            double pct = totalHours > 0 ? (hourCounts[i] / (double)totalHours) * 100.0 : 0;
+
+            result.Add(new ContinuousDistributionPoint(
+                X: center,
+                BinStart: start,
+                BinEnd: end,
+                Value: hourCounts[i],
+                SharePct: pct,
+                Hours: hourCounts[i],
                 TotalKwh: kwhSums[i],
                 TotalCostEur: costSums[i]));
         }

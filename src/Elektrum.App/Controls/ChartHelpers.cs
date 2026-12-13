@@ -68,6 +68,36 @@ public static class ChartHelpers
         ];
     }
 
+    public static Axis[] BuildContinuousXAxis(
+        double minX,
+        double maxX,
+        Func<double, string> formatter,
+        double targetTicks = 6.0)
+    {
+        double safeMax = maxX > minX ? maxX : minX + 1;
+        double step = ComputeNiceStep(safeMax - minX, targetTicks);
+
+        return
+        [
+            new Axis
+            {
+                MinLimit = minX,
+                MaxLimit = safeMax,
+                MinStep = step,
+                ForceStepToMin = true,
+                TextSize = 11.5,
+                LabelsPaint = MutedLabelPaint,
+                SeparatorsPaint = null,
+                TicksPaint = AxisSpinePaint,
+                ShowSeparatorLines = false,
+                Padding = new Padding(2, 6, 2, 0),
+                Labeler = value => value >= minX - 1e-6 && value <= safeMax + 1e-6
+                    ? formatter(value)
+                    : string.Empty
+            }
+        ];
+    }
+
     public static (Axis[] Axes, double MinY) BuildNumericYAxis(
         double maxDataValue,
         Func<double, string> formatter,

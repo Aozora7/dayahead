@@ -9,6 +9,7 @@ using Elektrum.Core.Models;
 using Elektrum.Core.Parsing;
 using Elektrum.Core.Persistence;
 using LiveChartsCore;
+using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
 using SkiaSharp;
@@ -112,12 +113,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _trendChartTitle = "Monthly Overview";
     [ObservableProperty] private string _trendChartSubtitle = "Consumption across loaded months";
 
-    // Chart 1: kWh by Cost Bucket
+    // Chart 1: kWh by Spot Price (continuous X)
     [ObservableProperty] private IEnumerable<ISeries>? _costBucketSeries;
     [ObservableProperty] private IEnumerable<Axis>? _costBucketXAxes;
     [ObservableProperty] private IEnumerable<Axis>? _costBucketYAxes;
     [ObservableProperty] private IEnumerable<RectangularSection>? _costBucketSections;
-    [ObservableProperty] private Func<int, ChartTooltipData?>? _costBucketTooltipProvider;
+    [ObservableProperty] private Func<double, ChartTooltipData?>? _costBucketTooltipProvider;
 
     // Chart 2: Usage by Time of Day
     [ObservableProperty] private IEnumerable<ISeries>? _timeOfDaySeries;
@@ -126,12 +127,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private IEnumerable<RectangularSection>? _timeOfDaySections;
     [ObservableProperty] private Func<int, ChartTooltipData?>? _timeOfDayTooltipProvider;
 
-    // Chart 3: Hours by Consumption Bucket
+    // Chart 3: Hours by Hourly Consumption (continuous X)
     [ObservableProperty] private IEnumerable<ISeries>? _consumptionBucketSeries;
     [ObservableProperty] private IEnumerable<Axis>? _consumptionBucketXAxes;
     [ObservableProperty] private IEnumerable<Axis>? _consumptionBucketYAxes;
     [ObservableProperty] private IEnumerable<RectangularSection>? _consumptionBucketSections;
-    [ObservableProperty] private Func<int, ChartTooltipData?>? _consumptionBucketTooltipProvider;
+    [ObservableProperty] private Func<double, ChartTooltipData?>? _consumptionBucketTooltipProvider;
 
     // Chart 4: Monthly / Daily Trend
     [ObservableProperty] private IEnumerable<ISeries>? _trendSeries;
@@ -895,41 +896,50 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void RebuildCostBucketChart(IReadOnlyList<UsageInterval> intervals)
     {
-        var points = UsageAnalytics.ComputeCostBuckets(intervals);
-        var labels = points.Select(p => p.Label).ToList();
-        var values = points.Select(p => Math.Round(p.TotalKwh, 3)).ToArray();
+        var points = UsageAnalytics.ComputePriceDistribution(intervals, stepEur: 0.01);
+        var values = points.Select(p => new ObservablePoint(p.X, Math.Round(p.Value, 3))).ToArray();
+        var lineColor = ChartHelpers.ParseSkColor("#1791E8");
 
         CostBucketSeries =
         [
-            new ColumnSeries<double>
+            new LineSeries<ObservablePoint>
             {
                 Name = "kWh Consumed",
                 Values = values,
-                Fill = new SolidColorPaint(ChartHelpers.ParseSkColor("#1791E8")),
-                Rx = 3,
-                Ry = 3,
-                MaxBarWidth = 42
+                Stroke = new SolidColorPaint(lineColor) { StrokeThickness = 2.2f },
+                Fill = new LinearGradientPaint(
+                    [lineColor.WithAlpha(105), lineColor.WithAlpha(10)],
+                    new SKPoint(0.5f, 0f),
+                    new SKPoint(0.5f, 1f)),
+                GeometrySize = 0,
+                GeometryFill = null,
+                GeometryStroke = null,
+                LineSmoothness = 0.25
             }
         ];
 
-        CostBucketXAxes = ChartHelpers.BuildCategoryXAxis(labels, isLineChart: false, rotation: -25, textSize: 11.5);
-        var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(values.Length > 0 ? values.Max() : 1, ChartHelpers.FormatKwhTick);
+        double minX = points.Count > 0 ? points[0].BinStart : 0;
+        double maxX = points.Count > 0 ? points[^1].BinEnd : 0.5;
+        CostBucketXAxes = ChartHelpers.BuildContinuousXAxis(minX, maxX, ChartHelpers.FormatPriceTick, targetTicks: 6);
+        var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(points.Count > 0 ? points.Max(p => p.Value) : 1, ChartHelpers.FormatKwhTick);
         CostBucketYAxes = yAxes;
-        CostBucketSections = ChartHelpers.BuildAxisSpineSections(-0.5, minY);
+        CostBucketSections = ChartHelpers.BuildAxisSpineSections(minX, minY);
 
-        CostBucketTooltipProvider = idx =>
+        CostBucketTooltipProvider = dataX =>
         {
-            if (idx < 0 || idx >= points.Count) return null;
-            var p = points[idx];
+            var p = FindNearestPoint(points, dataX);
+            if (p is null) return null;
             return new ChartTooltipData(
-                Header: $"Price Bucket: {p.Label} / kWh",
+                Header: $"Spot Price: €{p.BinStart:0.00} – €{p.BinEnd:0.00} / kWh",
                 Rows:
                 [
                     new ChartTooltipRow(BrandBrush, "Consumption", $"{p.TotalKwh:N2} kWh"),
-                    new ChartTooltipRow(TealBrush, "Share of kWh", $"{p.ShareOfKwhPct:N1}%"),
+                    new ChartTooltipRow(TealBrush, "Share of kWh", $"{p.SharePct:N1}%"),
                     new ChartTooltipRow(AmberBrush, "Spot Cost (excl. VAT)", FormatEur(p.TotalCostEur)),
                     new ChartTooltipRow(MutedBrush, "Duration", $"{p.Hours:N1} h")
-                ]);
+                ],
+                LineMarkers: [new ChartHoverMarker(Math.Round(p.Value, 3), BrandBrush)],
+                SnapX: p.X);
         };
     }
 
@@ -978,41 +988,73 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void RebuildConsumptionBucketChart(IReadOnlyList<UsageInterval> intervals)
     {
-        var points = UsageAnalytics.ComputeConsumptionBuckets(intervals);
-        var labels = points.Select(p => p.Label).ToList();
-        var values = points.Select(p => (double)p.Hours).ToArray();
+        var points = UsageAnalytics.ComputeConsumptionDistribution(intervals, stepKwh: 0.05);
+        var values = points.Select(p => new ObservablePoint(p.X, p.Value)).ToArray();
+        var lineColor = ChartHelpers.ParseSkColor("#7950F2");
 
         ConsumptionBucketSeries =
         [
-            new ColumnSeries<double>
+            new LineSeries<ObservablePoint>
             {
                 Name = "Hours",
                 Values = values,
-                Fill = new SolidColorPaint(ChartHelpers.ParseSkColor("#7950F2")),
-                Rx = 3,
-                Ry = 3,
-                MaxBarWidth = 42
+                Stroke = new SolidColorPaint(lineColor) { StrokeThickness = 2.2f },
+                Fill = new LinearGradientPaint(
+                    [lineColor.WithAlpha(105), lineColor.WithAlpha(10)],
+                    new SKPoint(0.5f, 0f),
+                    new SKPoint(0.5f, 1f)),
+                GeometrySize = 0,
+                GeometryFill = null,
+                GeometryStroke = null,
+                LineSmoothness = 0.25
             }
         ];
 
-        ConsumptionBucketXAxes = ChartHelpers.BuildCategoryXAxis(labels, isLineChart: false, rotation: -20, textSize: 11.5);
-        var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(values.Length > 0 ? values.Max() : 1, ChartHelpers.FormatHoursTick);
+        double minX = points.Count > 0 ? points[0].BinStart : 0;
+        double maxX = points.Count > 0 ? points[^1].BinEnd : 1.0;
+        ConsumptionBucketXAxes = ChartHelpers.BuildContinuousXAxis(
+            minX,
+            maxX,
+            v => string.Format(CultureInfo.InvariantCulture, "{0:0.##} kWh", v),
+            targetTicks: 6);
+        var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(points.Count > 0 ? points.Max(p => p.Value) : 1, ChartHelpers.FormatHoursTick);
         ConsumptionBucketYAxes = yAxes;
-        ConsumptionBucketSections = ChartHelpers.BuildAxisSpineSections(-0.5, minY);
+        ConsumptionBucketSections = ChartHelpers.BuildAxisSpineSections(minX, minY);
 
-        ConsumptionBucketTooltipProvider = idx =>
+        ConsumptionBucketTooltipProvider = dataX =>
         {
-            if (idx < 0 || idx >= points.Count) return null;
-            var p = points[idx];
+            var p = FindNearestPoint(points, dataX);
+            if (p is null) return null;
             return new ChartTooltipData(
-                Header: $"Load Band: {p.Label} kWh/h",
+                Header: $"Load: {p.BinStart:0.00} – {p.BinEnd:0.00} kWh/h",
                 Rows:
                 [
-                    new ChartTooltipRow(VioletBrush, "Hours", $"{p.Hours:N0} h ({p.ShareOfHoursPct:N1}%)"),
+                    new ChartTooltipRow(VioletBrush, "Hours", $"{p.Hours:N0} h ({p.SharePct:N1}%)"),
                     new ChartTooltipRow(BrandBrush, "Total consumption", $"{p.TotalKwh:N2} kWh"),
                     new ChartTooltipRow(AmberBrush, "Spot Cost (excl. VAT)", FormatEur(p.TotalCostEur))
-                ]);
+                ],
+                LineMarkers: [new ChartHoverMarker(p.Value, VioletBrush)],
+                SnapX: p.X);
         };
+    }
+
+    private static ContinuousDistributionPoint? FindNearestPoint(
+        IReadOnlyList<ContinuousDistributionPoint> points,
+        double targetX)
+    {
+        if (points.Count == 0) return null;
+        ContinuousDistributionPoint best = points[0];
+        double bestDist = Math.Abs(best.X - targetX);
+        for (int i = 1; i < points.Count; i++)
+        {
+            double dist = Math.Abs(points[i].X - targetX);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = points[i];
+            }
+        }
+        return best;
     }
 
     private void RebuildTrendChart()

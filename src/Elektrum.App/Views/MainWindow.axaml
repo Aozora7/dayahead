@@ -237,29 +237,29 @@
           <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
             <StackPanel Grid.Column="0" Spacing="8">
               <StackPanel Spacing="1">
-                <TextBlock Text="kWh Consumed by Cost Bucket" Classes="section-title" />
-                <TextBlock Text="Electricity consumed across spot price tiers (€/kWh, excl. VAT)" Classes="muted" />
+                <TextBlock Text="kWh Consumed by Spot Price" Classes="section-title" />
+                <TextBlock Text="Continuous distribution of consumption across spot prices (€/kWh, excl. VAT)" Classes="muted" />
               </StackPanel>
               <controls:CartesianChartCard Series="{Binding CostBucketSeries}"
                                            XAxes="{Binding CostBucketXAxes}"
                                            YAxes="{Binding CostBucketYAxes}"
                                            Sections="{Binding CostBucketSections}"
-                                           TooltipProvider="{Binding CostBucketTooltipProvider}"
-                                           HoverStyle="BarHighlight"
+                                           ContinuousTooltipProvider="{Binding CostBucketTooltipProvider}"
+                                           HoverStyle="LineCrosshair"
                                            ChartHeight="265" />
             </StackPanel>
 
             <StackPanel Grid.Column="1" Spacing="8">
               <StackPanel Spacing="1">
-                <TextBlock Text="Hours by Consumption Bucket" Classes="section-title" />
-                <TextBlock Text="Distribution of clock hours by hourly load band (kWh/h)" Classes="muted" />
+                <TextBlock Text="Hours by Hourly Consumption" Classes="section-title" />
+                <TextBlock Text="Continuous distribution of clock hours across hourly load (kWh/h)" Classes="muted" />
               </StackPanel>
               <controls:CartesianChartCard Series="{Binding ConsumptionBucketSeries}"
                                            XAxes="{Binding ConsumptionBucketXAxes}"
                                            YAxes="{Binding ConsumptionBucketYAxes}"
                                            Sections="{Binding ConsumptionBucketSections}"
-                                           TooltipProvider="{Binding ConsumptionBucketTooltipProvider}"
-                                           HoverStyle="BarHighlight"
+                                           ContinuousTooltipProvider="{Binding ConsumptionBucketTooltipProvider}"
+                                           HoverStyle="LineCrosshair"
                                            ChartHeight="265" />
             </StackPanel>
           </Grid>

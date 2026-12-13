@@ -28,7 +28,8 @@ public sealed record ChartTooltipData(
     IReadOnlyList<ChartTooltipRow> Rows,
     string? TotalLabel = null,
     string? TotalValue = null,
-    IReadOnlyList<ChartHoverMarker>? LineMarkers = null);
+    IReadOnlyList<ChartHoverMarker>? LineMarkers = null,
+    double? SnapX = null);
 
 public sealed record ChartLegendItem(
     IBrush ColorBrush,

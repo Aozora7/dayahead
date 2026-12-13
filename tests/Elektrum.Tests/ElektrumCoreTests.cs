@@ -133,6 +133,15 @@ public sealed class ElektrumCoreTests
         Assert.Equal(2, loadBuckets.Sum(b => b.Hours));
         Assert.Equal(1, loadBuckets.First(b => b.Label == "0.4–0.5").Hours);
         Assert.Equal(1, loadBuckets.First(b => b.Label == "1.5+").Hours);
+
+        // Continuous distributions preserve 100% of kWh and clock hours
+        var priceDist = UsageAnalytics.ComputePriceDistribution(intervals, stepEur: 0.01);
+        Assert.Equal(2.00, priceDist.Sum(p => p.TotalKwh), 4);
+        Assert.Equal(100.0, priceDist.Sum(p => p.SharePct), 3);
+
+        var loadDist = UsageAnalytics.ComputeConsumptionDistribution(intervals, stepKwh: 0.05);
+        Assert.Equal(2, loadDist.Sum(p => p.Hours));
+        Assert.Equal(100.0, loadDist.Sum(p => p.SharePct), 3);
     }
 
     [Fact]

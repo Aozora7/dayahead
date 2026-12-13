@@ -32,6 +32,9 @@ public partial class CartesianChartCard : UserControl
     public static readonly StyledProperty<Func<int, ChartTooltipData?>?> TooltipProviderProperty =
         AvaloniaProperty.Register<CartesianChartCard, Func<int, ChartTooltipData?>?>(nameof(TooltipProvider));
 
+    public static readonly StyledProperty<Func<double, ChartTooltipData?>?> ContinuousTooltipProviderProperty =
+        AvaloniaProperty.Register<CartesianChartCard, Func<double, ChartTooltipData?>?>(nameof(ContinuousTooltipProvider));
+
     public static readonly StyledProperty<IEnumerable<ChartLegendItem>?> LegendItemsProperty =
         AvaloniaProperty.Register<CartesianChartCard, IEnumerable<ChartLegendItem>?>(nameof(LegendItems));
 
@@ -82,6 +85,12 @@ public partial class CartesianChartCard : UserControl
     {
         get => GetValue(TooltipProviderProperty);
         set => SetValue(TooltipProviderProperty, value);
+    }
+
+    public Func<double, ChartTooltipData?>? ContinuousTooltipProvider
+    {
+        get => GetValue(ContinuousTooltipProviderProperty);
+        set => SetValue(ContinuousTooltipProviderProperty, value);
     }
 
     public IEnumerable<ChartLegendItem>? LegendItems
@@ -149,8 +158,9 @@ public partial class CartesianChartCard : UserControl
 
     private void OnChartPointerMoved(object? sender, PointerEventArgs e)
     {
+        var continuousProvider = ContinuousTooltipProvider;
         var provider = TooltipProvider;
-        if (provider is null)
+        if (continuousProvider is null && provider is null)
         {
             HideTooltip();
             return;
@@ -174,23 +184,36 @@ public partial class CartesianChartCard : UserControl
         }
 
         var dataPt = Chart.ScalePixelsToData(new LvcPointD(pos.X, pos.Y));
-        int hoveredIndex = (int)Math.Round(dataPt.X);
 
-        var data = provider(hoveredIndex);
+        ChartTooltipData? data;
+        double hoveredX;
+        if (continuousProvider is not null)
+        {
+            data = continuousProvider(dataPt.X);
+            hoveredX = data?.SnapX ?? dataPt.X;
+        }
+        else
+        {
+            int hoveredIndex = (int)Math.Round(dataPt.X);
+            data = provider!(hoveredIndex);
+            hoveredX = hoveredIndex;
+        }
+
         if (data is null || data.Rows.Count == 0)
         {
             HideTooltip();
             return;
         }
 
-        ApplyHoverVisuals(hoveredIndex, data, marginLoc, marginSize);
+        ApplyHoverVisuals(hoveredX, data, marginLoc, marginSize);
         ShowAndPositionTooltip(data, e.GetPosition(ChartHost));
     }
 
-    private void ApplyHoverVisuals(int hoveredIndex, ChartTooltipData data, LvcPoint marginLoc, LvcSize marginSize)
+    private void ApplyHoverVisuals(double hoveredX, ChartTooltipData data, LvcPoint marginLoc, LvcSize marginSize)
     {
         if (HoverStyle == ChartHoverStyle.BarHighlight)
         {
+            int hoveredIndex = (int)Math.Round(hoveredX);
             HoverOverlayCanvas.Children.Clear();
             if (_lastHoveredIndex != hoveredIndex || !_barHoverSection.IsVisible)
             {
@@ -206,7 +229,7 @@ public partial class CartesianChartCard : UserControl
                 _barHoverSection.IsVisible = false;
 
             HoverOverlayCanvas.Children.Clear();
-            double xPx = Chart.ScaleDataToPixels(new LvcPointD(hoveredIndex, 0)).X;
+            double xPx = Chart.ScaleDataToPixels(new LvcPointD(hoveredX, 0)).X;
 
             if (xPx >= marginLoc.X - 1 && xPx <= marginLoc.X + marginSize.Width + 1)
             {
@@ -223,7 +246,7 @@ public partial class CartesianChartCard : UserControl
                 {
                     foreach (var m in data.LineMarkers)
                     {
-                        var pt = Chart.ScaleDataToPixels(new LvcPointD(hoveredIndex, m.YValue));
+                        var pt = Chart.ScaleDataToPixels(new LvcPointD(hoveredX, m.YValue));
                         if (pt.Y < marginLoc.Y - 6 || pt.Y > marginLoc.Y + marginSize.Height + 6) continue;
 
                         const double size = 10;
@@ -242,7 +265,7 @@ public partial class CartesianChartCard : UserControl
                 }
             }
 
-            _lastHoveredIndex = hoveredIndex;
+            _lastHoveredIndex = null;
         }
     }
 
