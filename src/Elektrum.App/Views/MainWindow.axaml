@@ -4,14 +4,15 @@
         xmlns:controls="using:Elektrum.App.Controls"
         x:Class="Elektrum.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="Elektrum — Electricity Usage Analyzer"
-        Width="1360"
-        Height="900"
-        MinWidth="960"
-        MinHeight="640"
+        Title="Elektrum — Electricity Usage &amp; Bill Analyzer"
+        Icon="/Assets/icon.ico"
+        Width="1380"
+        Height="920"
+        MinWidth="1000"
+        MinHeight="660"
         WindowStartupLocation="CenterScreen">
 
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,Auto,*">
 
     <!-- Top Toolbar Header -->
     <Border Grid.Row="0"
@@ -21,36 +22,18 @@
             Padding="20,12">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
 
-        <!-- Brand & Scope Badge -->
+        <!-- Brand & Folder -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Border Background="{StaticResource BrandSubtleBgBrush}"
-                  BorderBrush="#254C6E"
-                  BorderThickness="1"
-                  CornerRadius="7"
-                  Width="32"
-                  Height="32">
-            <Path Data="{StaticResource IconBolt}"
-                  Stroke="{StaticResource BrandBrush}"
-                  StrokeThickness="1.8"
-                  StrokeLineCap="Round"
-                  StrokeJoin="Round"
-                  Width="17"
-                  Height="17"
-                  Stretch="Uniform"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center" />
-          </Border>
+          <Image Source="avares://Elektrum/Assets/icon.png"
+                 Width="30"
+                 Height="30"
+                 VerticalAlignment="Center" />
           <StackPanel VerticalAlignment="Center" Spacing="1">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="Elektrum" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
-              <Border Classes="badge badge-warning">
-                <TextBlock Text="Spot price excl. VAT" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningBrightBrush}" />
-              </Border>
-            </StackPanel>
+            <TextBlock Text="Elektrum" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
             <TextBlock Text="{Binding CurrentDirectory}"
                        Classes="muted"
                        FontSize="11.5"
-                       MaxWidth="420"
+                       MaxWidth="360"
                        TextTrimming="CharacterEllipsis"
                        IsVisible="{Binding CurrentDirectory, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
@@ -109,16 +92,46 @@
       </Grid>
     </Border>
 
-    <!-- Main Content Area -->
-    <Grid Grid.Row="1">
+    <!-- Secondary Navigation Bar -->
+    <Border Grid.Row="1"
+            Background="{StaticResource CanvasBgBrush}"
+            BorderBrush="{StaticResource SubtleBorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="20,8">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="Usage &amp; Charts"
+                Classes="pill"
+                Classes.active="{Binding IsUsageTab}"
+                Command="{Binding SelectTabCommand}"
+                CommandParameter="0" />
+        <Button Content="Bills &amp; Comparison"
+                Classes="pill"
+                Classes.active="{Binding IsBillsTab}"
+                Command="{Binding SelectTabCommand}"
+                CommandParameter="1" />
+        <Button Content="Rates &amp; Products"
+                Classes="pill"
+                Classes.active="{Binding IsRatesTab}"
+                Command="{Binding SelectTabCommand}"
+                CommandParameter="2" />
+      </StackPanel>
+    </Border>
 
-      <!-- Empty State -->
-      <Border IsVisible="{Binding !HasData}"
-              HorizontalAlignment="Center"
+    <!-- Main Content Area -->
+    <Grid Grid.Row="2">
+
+      <!-- Empty State (shown on Usage/Bills tabs when no data loaded) -->
+      <Border HorizontalAlignment="Center"
               VerticalAlignment="Center"
               Classes="card"
               Padding="36,30"
               MaxWidth="480">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="!HasData" />
+            <Binding Path="!IsRatesTab" />
+          </MultiBinding>
+        </Border.IsVisible>
         <StackPanel Spacing="14" HorizontalAlignment="Center">
           <Path Data="{StaticResource IconFolderOpen}"
                 Stroke="{StaticResource BrandBrush}"
@@ -144,10 +157,15 @@
         </StackPanel>
       </Border>
 
-      <!-- Dashboard Content -->
-      <ScrollViewer IsVisible="{Binding HasData}"
-                    VerticalScrollBarVisibility="Auto"
+      <!-- TAB 0: Usage & Charts -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="HasData" />
+            <Binding Path="IsUsageTab" />
+          </MultiBinding>
+        </ScrollViewer.IsVisible>
         <StackPanel Margin="20,18,20,28" Spacing="16">
 
           <!-- Optional Skipped Files Warning Banner -->
@@ -184,25 +202,25 @@
 
             <Border Grid.Column="1" Classes="kpi-card">
               <StackPanel Spacing="4">
-                <TextBlock Text="ELECTRICITY COST (EXCL. VAT)" Classes="kpi-label" />
-                <TextBlock Text="{Binding KpiTotalCost}" Classes="kpi-value" Foreground="{StaticResource WarningBrightBrush}" />
-                <TextBlock Text="{Binding KpiAvgDailyCost}" Classes="muted" FontSize="11.5" />
+                <TextBlock Text="EST. BILL (INCL. VAT)" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiTotalBill}" Classes="kpi-value" Foreground="#20C997" />
+                <TextBlock Text="{Binding KpiTotalBillSub}" Classes="muted" FontSize="11.5" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Border>
 
             <Border Grid.Column="2" Classes="kpi-card">
               <StackPanel Spacing="4">
-                <TextBlock Text="WEIGHTED AVG PRICE" Classes="kpi-label" />
-                <TextBlock Text="{Binding KpiWeightedPrice}" Classes="kpi-value" Foreground="#20C997" />
-                <TextBlock Text="{Binding KpiMarketPrice}" Classes="muted" FontSize="11.5" />
+                <TextBlock Text="SPOT ELECTRICITY (EXCL. VAT)" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiTotalSpotCost}" Classes="kpi-value" Foreground="{StaticResource WarningBrightBrush}" />
+                <TextBlock Text="{Binding KpiAvgDailySpotCost}" Classes="muted" FontSize="11.5" />
               </StackPanel>
             </Border>
 
             <Border Grid.Column="3" Classes="kpi-card">
               <StackPanel Spacing="4">
-                <TextBlock Text="SPOT PRICE RANGE" Classes="kpi-label" />
-                <TextBlock Text="{Binding KpiPriceRange}" Classes="kpi-value" />
-                <TextBlock Text="{Binding KpiPriceRangeSub}" Classes="muted" FontSize="11.5" />
+                <TextBlock Text="WEIGHTED SPOT PRICE" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiWeightedPrice}" Classes="kpi-value" />
+                <TextBlock Text="{Binding KpiMarketPrice}" Classes="muted" FontSize="11.5" />
               </StackPanel>
             </Border>
 
@@ -215,17 +233,13 @@
             </Border>
           </Grid>
 
-          <!-- Row 1 Charts: Cost Buckets + Consumption Buckets -->
+          <!-- Row 1 Charts -->
           <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
-
-            <!-- Chart 1: kWh Consumed by Cost Bucket -->
             <StackPanel Grid.Column="0" Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="1">
-                  <TextBlock Text="kWh Consumed by Cost Bucket" Classes="section-title" />
-                  <TextBlock Text="Electricity consumed across spot price tiers (€/kWh, excl. VAT)" Classes="muted" />
-                </StackPanel>
-              </Grid>
+              <StackPanel Spacing="1">
+                <TextBlock Text="kWh Consumed by Cost Bucket" Classes="section-title" />
+                <TextBlock Text="Electricity consumed across spot price tiers (€/kWh, excl. VAT)" Classes="muted" />
+              </StackPanel>
               <controls:CartesianChartCard Series="{Binding CostBucketSeries}"
                                            XAxes="{Binding CostBucketXAxes}"
                                            YAxes="{Binding CostBucketYAxes}"
@@ -235,14 +249,11 @@
                                            ChartHeight="265" />
             </StackPanel>
 
-            <!-- Chart 3: Number of Hours by Consumption Bucket -->
             <StackPanel Grid.Column="1" Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="1">
-                  <TextBlock Text="Hours by Consumption Bucket" Classes="section-title" />
-                  <TextBlock Text="Distribution of clock hours by hourly load band (kWh/h)" Classes="muted" />
-                </StackPanel>
-              </Grid>
+              <StackPanel Spacing="1">
+                <TextBlock Text="Hours by Consumption Bucket" Classes="section-title" />
+                <TextBlock Text="Distribution of clock hours by hourly load band (kWh/h)" Classes="muted" />
+              </StackPanel>
               <controls:CartesianChartCard Series="{Binding ConsumptionBucketSeries}"
                                            XAxes="{Binding ConsumptionBucketXAxes}"
                                            YAxes="{Binding ConsumptionBucketYAxes}"
@@ -251,13 +262,10 @@
                                            HoverStyle="BarHighlight"
                                            ChartHeight="265" />
             </StackPanel>
-
           </Grid>
 
-          <!-- Row 2 Charts: Time of Day + Monthly/Daily Trend -->
+          <!-- Row 2 Charts -->
           <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
-
-            <!-- Chart 2: Usage by Time of Day -->
             <StackPanel Grid.Column="0" Spacing="8">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="1">
@@ -286,7 +294,6 @@
                                            ChartHeight="265" />
             </StackPanel>
 
-            <!-- Chart 4: Monthly / Daily Overview -->
             <StackPanel Grid.Column="1" Spacing="8">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="1">
@@ -319,7 +326,6 @@
                                            HoverStyle="BarHighlight"
                                            ChartHeight="265" />
             </StackPanel>
-
           </Grid>
 
           <!-- Monthly Breakdown Table -->
@@ -348,9 +354,9 @@
                 <DataGridTextColumn Header="Source File" Binding="{Binding FileName}" Width="*" />
                 <DataGridTextColumn Header="Hours" Binding="{Binding HoursText}" Width="Auto" />
                 <DataGridTextColumn Header="Consumption" Binding="{Binding KwhText}" Width="*" />
-                <DataGridTextColumn Header="Spot Cost (excl. VAT)" Binding="{Binding CostText}" Width="*" />
+                <DataGridTextColumn Header="Spot (excl. VAT)" Binding="{Binding CostText}" Width="*" />
+                <DataGridTextColumn Header="Est. Bill (incl. VAT)" Binding="{Binding EstBillText}" Width="*" />
                 <DataGridTextColumn Header="Weighted Avg" Binding="{Binding WeightedAvgPriceText}" Width="*" />
-                <DataGridTextColumn Header="Market Avg" Binding="{Binding MarketAvgPriceText}" Width="*" />
                 <DataGridTextColumn Header="Peak Hour" Binding="{Binding PeakLoadText}" Width="*" />
               </DataGrid.Columns>
             </DataGrid>
@@ -358,6 +364,311 @@
 
         </StackPanel>
       </ScrollViewer>
+
+      <!-- TAB 1: Bills & Product Comparison -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="HasData" />
+            <Binding Path="IsBillsTab" />
+          </MultiBinding>
+        </ScrollViewer.IsVisible>
+        <StackPanel Margin="20,18,20,28" Spacing="16">
+
+          <!-- Comparison Headline Banner -->
+          <Border Classes="card" Padding="16,14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <StackPanel Grid.Column="0" Spacing="3">
+                <TextBlock Text="{Binding PrimaryBillTitle}" Classes="section-title" />
+                <TextBlock Text="{Binding BestAlternativeSummary}" Foreground="#20C997" FontSize="13.5" FontWeight="Medium" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Content="Configure Rates &amp; Products →"
+                      Classes="subtle"
+                      Command="{Binding SelectTabCommand}"
+                      CommandParameter="2"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- Product Comparison Table -->
+          <StackPanel Spacing="8">
+            <StackPanel Spacing="1">
+              <TextBlock Text="Product Comparison" Classes="section-title" />
+              <TextBlock Text="What your bill would have been under each configured electricity product (including Sadales tīkls &amp; VAT)" Classes="muted" />
+            </StackPanel>
+
+            <DataGrid ItemsSource="{Binding ProductComparisonRows}"
+                      IsReadOnly="True"
+                      AutoGenerateColumns="False"
+                      CanUserResizeColumns="True">
+              <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Product" Width="1.6*">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate x:DataType="vm:ProductComparisonDisplayRow">
+                      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Ellipse Width="9" Height="9" Fill="{Binding ColorBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ProductName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Type" Binding="{Binding PricingType}" Width="0.6*" />
+                <DataGridTextColumn Header="Electricity" Binding="{Binding ElectricityText}" Width="*" />
+                <DataGridTextColumn Header="Distribution" Binding="{Binding DistributionText}" Width="*" />
+                <DataGridTextColumn Header="Product Fees" Binding="{Binding FeesText}" Width="*" />
+                <DataGridTextColumn Header="Excl. VAT" Binding="{Binding SubtotalText}" Width="*" />
+                <DataGridTextColumn Header="VAT" Binding="{Binding VatText}" Width="0.8*" />
+                <DataGridTextColumn Header="Total (incl. VAT)" Binding="{Binding TotalInclVatText}" Width="*" />
+                <DataGridTextColumn Header="All-in €/kWh" Binding="{Binding EffectiveRateText}" Width="*" />
+                <DataGridTemplateColumn Header="vs Current" Width="1.2*">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate x:DataType="vm:ProductComparisonDisplayRow">
+                      <TextBlock Text="{Binding DifferenceText}"
+                                 Foreground="{Binding DifferenceBrush}"
+                                 Classes="mono"
+                                 FontWeight="SemiBold"
+                                 VerticalAlignment="Center" />
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+
+          <!-- Monthly Comparison Chart (Full Width) -->
+          <StackPanel Spacing="8">
+            <StackPanel Spacing="1">
+              <TextBlock Text="Bill Comparison Chart (incl. VAT)" Classes="section-title" />
+              <TextBlock Text="Total estimated bill by product across the selected period" Classes="muted" />
+            </StackPanel>
+            <controls:CartesianChartCard Series="{Binding BillComparisonSeries}"
+                                         XAxes="{Binding BillComparisonXAxes}"
+                                         YAxes="{Binding BillComparisonYAxes}"
+                                         Sections="{Binding BillComparisonSections}"
+                                         LegendItems="{Binding BillComparisonLegend}"
+                                         TooltipProvider="{Binding BillComparisonTooltipProvider}"
+                                         HoverStyle="BarHighlight"
+                                         ChartHeight="290" />
+          </StackPanel>
+
+          <!-- Itemized Primary Bill (Full Width so every column fits comfortably) -->
+          <StackPanel Spacing="8">
+            <StackPanel Spacing="1">
+              <TextBlock Text="Itemized Invoice Breakdown" Classes="section-title" />
+              <TextBlock Text="{Binding PrimaryBillEffectiveRateText}" Classes="muted" />
+            </StackPanel>
+            <DataGrid ItemsSource="{Binding InvoiceLines}"
+                      IsReadOnly="True"
+                      AutoGenerateColumns="False"
+                      CanUserResizeColumns="True"
+                      CanUserSortColumns="False">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Section" Binding="{Binding Section}" Width="Auto" MinWidth="120" />
+                <DataGridTextColumn Header="Line Item" Binding="{Binding Description}" Width="*" MinWidth="280" />
+                <DataGridTextColumn Header="Volume" Binding="{Binding QuantityText}" Width="Auto" MinWidth="120" />
+                <DataGridTextColumn Header="Rate" Binding="{Binding RateText}" Width="Auto" MinWidth="140" />
+                <DataGridTextColumn Header="Amount (EUR)" Binding="{Binding AmountText}" Width="Auto" MinWidth="120" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- TAB 2: Rates & Products Configuration -->
+      <ScrollViewer IsVisible="{Binding IsRatesTab}"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,18,20,28" Spacing="16">
+
+          <!-- Connection & Distribution Settings Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="Connection, Distribution (Sadales tīkls) &amp; Tax" Classes="section-title" />
+                  <TextBlock Text="All rates below are entered excluding VAT (matching your Elektrum invoice). VAT is applied to the subtotal." Classes="muted" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Button Content="Reset Defaults" Classes="subtle" Command="{Binding ResetDefaultRatesCommand}" />
+                  <Button Content="Save &amp; Recalculate" Classes="primary" Command="{Binding ApplyAndSaveRatesCommand}" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*,*,*,*,*" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="5">
+                  <TextBlock Text="PRIMARY CONTRACT" Classes="kpi-label" />
+                  <ComboBox ItemsSource="{Binding EditableProducts}"
+                            SelectedItem="{Binding SelectedPrimaryProduct}"
+                            HorizontalAlignment="Stretch" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Spacing="5">
+                  <TextBlock Text="PHASES" Classes="kpi-label" />
+                  <ComboBox ItemsSource="{Binding PhaseOptions}"
+                            SelectedIndex="{Binding EditPhaseIndex}"
+                            HorizontalAlignment="Stretch" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Spacing="5">
+                  <TextBlock Text="FUSE AMPERAGE (A)" Classes="kpi-label" />
+                  <TextBox Text="{Binding EditAmperageText}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="3" Spacing="5">
+                  <TextBlock Text="DISTRIBUTION PLAN" Classes="kpi-label" />
+                  <ComboBox ItemsSource="{Binding DistributionPresetOptions}"
+                            SelectedItem="{Binding EditDistributionPreset}"
+                            HorizontalAlignment="Stretch" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="4" Spacing="5">
+                  <TextBlock Text="DELIVERY (€/kWh)" Classes="kpi-label" />
+                  <TextBox Text="{Binding EditDeliveryRateText}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="5" Spacing="5">
+                  <TextBlock Text="CAPACITY (€/A) · VAT %" Classes="kpi-label" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                    <TextBox Grid.Column="0" Text="{Binding EditCapacityRateText}" ToolTip.Tip="EUR per Amp per month (excl. VAT)" />
+                    <TextBox Grid.Column="1" Text="{Binding EditVatRateText}" ToolTip.Tip="VAT %" />
+                  </Grid>
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding EditCapacityPreviewText}" Classes="muted" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding RatesStatusMessage}"
+                           Foreground="#20C997"
+                           FontSize="12.5"
+                           IsVisible="{Binding RatesStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Products & Rate History Editor -->
+          <Grid ColumnDefinitions="280,*" ColumnSpacing="14">
+
+            <!-- Product List -->
+            <Border Grid.Column="0" Classes="card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="Products" Classes="section-title" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Content="+ Add" Classes="subtle" Command="{Binding AddProductCommand}" Padding="10,5" />
+                </Grid>
+
+                <ListBox ItemsSource="{Binding EditableProducts}"
+                         SelectedItem="{Binding SelectedEditableProduct}"
+                         Background="Transparent"
+                         BorderThickness="0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:EditableProductViewModel">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,4">
+                        <Ellipse Grid.Column="0" Width="9" Height="9" Fill="{Binding ColorBrush}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Border Grid.Column="2" Classes="badge badge-brand">
+                          <TextBlock Text="{Binding PricingBadge}" FontSize="10.5" Foreground="#5CB2F5" />
+                        </Border>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+
+                <Button Content="Delete Selected Product"
+                        Classes="subtle"
+                        Command="{Binding DeleteSelectedProductCommand}"
+                        IsEnabled="{Binding CanDeleteSelectedProduct}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+              </StackPanel>
+            </Border>
+
+            <!-- Selected Product Details & Effective-Dated Rate Periods -->
+            <Border Grid.Column="1" Classes="card" IsVisible="{Binding SelectedEditableProduct, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <StackPanel Spacing="14" DataContext="{Binding SelectedEditableProduct}" x:DataType="vm:EditableProductViewModel">
+
+                <Grid ColumnDefinitions="1.4*,1*,Auto" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="5">
+                    <TextBlock Text="PRODUCT NAME" Classes="kpi-label" />
+                    <TextBox Text="{Binding Name}" />
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="1" Spacing="5">
+                    <TextBlock Text="PRICING MODEL" Classes="kpi-label" />
+                    <ComboBox ItemsSource="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PricingKindOptions}"
+                              SelectedIndex="{Binding PricingKindIndex}"
+                              HorizontalAlignment="Stretch" />
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Bottom">
+                    <CheckBox Content="Include in Comparison"
+                              IsChecked="{Binding IsEnabledForComparison}"
+                              Margin="0,0,0,6" />
+                  </StackPanel>
+                </Grid>
+
+                <Border BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Grid.Column="0" Spacing="1">
+                        <TextBlock Text="Rate History Over Time (excl. VAT)" Classes="section-title" />
+                        <TextBlock Text="Each row takes effect from its YYYY-MM month onward until the next rate change." Classes="muted" />
+                      </StackPanel>
+                      <Button Grid.Column="1"
+                              Content="+ Add Rate Change"
+                              Classes="subtle"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AddRatePeriodCommand}"
+                              VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- Column Headers -->
+                    <Grid ColumnDefinitions="95,80,105,105,95,*,Auto" ColumnSpacing="8" Margin="4,0">
+                      <TextBlock Grid.Column="0" Text="FROM" Classes="kpi-label" />
+                      <TextBlock Grid.Column="1" Text="MIN kWh" Classes="kpi-label" />
+                      <TextBlock Grid.Column="2" Text="FIXED €/kWh" Classes="kpi-label" />
+                      <TextBlock Grid.Column="3" Text="TRADING €/kWh" Classes="kpi-label" />
+                      <TextBlock Grid.Column="4" Text="MONTHLY €" Classes="kpi-label" />
+                      <TextBlock Grid.Column="5" Text="NOTES" Classes="kpi-label" />
+                      <TextBlock Grid.Column="6" Text="" Width="66" />
+                    </Grid>
+
+                    <!-- Editable Rate Rows -->
+                    <ItemsControl ItemsSource="{Binding RatePeriods}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:EditableRatePeriodViewModel">
+                          <Grid ColumnDefinitions="95,80,105,105,95,*,Auto" ColumnSpacing="8" Margin="0,4">
+                            <TextBox Grid.Column="0" Text="{Binding EffectiveFrom}" PlaceholderText="YYYY-MM" />
+                            <TextBox Grid.Column="1" Text="{Binding MinKwhText}" PlaceholderText="0" ToolTip.Tip="Minimum monthly kWh for this tier" />
+                            <TextBox Grid.Column="2" Text="{Binding FixedPriceText}" PlaceholderText="0.00000" />
+                            <TextBox Grid.Column="3" Text="{Binding TradingFeeText}" PlaceholderText="0.00000" />
+                            <TextBox Grid.Column="4" Text="{Binding MonthlyFeeText}" PlaceholderText="0.00" />
+                            <TextBox Grid.Column="5" Text="{Binding Notes}" PlaceholderText="Optional note" />
+                            <Button Grid.Column="6"
+                                    Content="Remove"
+                                    Classes="subtle"
+                                    Width="66"
+                                    HorizontalContentAlignment="Center"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveRatePeriodCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                  </StackPanel>
+                </Border>
+
+              </StackPanel>
+            </Border>
+
+          </Grid>
+
+        </StackPanel>
+      </ScrollViewer>
+
     </Grid>
 
   </Grid>

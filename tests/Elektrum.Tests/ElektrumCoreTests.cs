@@ -136,44 +136,138 @@ public sealed class ElektrumCoreTests
     }
 
     [Fact]
-    public void BillCalculator_SupportsExclVatAndFutureVatPricingProfile()
+    public void BillCalculator_MatchesElektrumInvoiceLineByLine()
     {
-        var intervals = new List<UsageInterval>
-        {
-            MakeInterval(2026, 1, 1, 0, 0, 10.0, 0.10) // €1.00 spot
-        };
+        var settings = BillingSettings.CreateDefault();
+        var dinamiskais = settings.Products.First(p => p.Id == "dinamiskais");
+        var month = new MonthlyUsageFile(
+            FilePath: "test.xlsx",
+            FileName: "test.xlsx",
+            MonthKey: "2026-11",
+            DisplayLabel: "Nov 2026",
+            ObjectEic: "TEST",
+            IntervalMinutes: 15,
+            Intervals:
+            [
+                new UsageInterval(
+                    new DateTime(2026, 11, 1, 0, 0, 0),
+                    new DateTime(2026, 11, 1, 0, 15, 0),
+                    15, "TEST", 210.00, 0.21807419, 45.79558)
+            ],
+            ReportedTotalKwh: 210.00,
+            ReportedTotalCostEur: 45.79558,
+            ReportedAveragePriceEurPerKwh: 0.21807);
+
         var calc = new BillCalculator();
+        var bill = calc.CalculateMonth(month, dinamiskais, settings);
 
-        var spotOnly = calc.Calculate(intervals, monthCount: 1, PricingProfile.SpotExclVat);
-        Assert.Equal(1.00, spotOnly.TotalEur, 4);
-        Assert.Equal(0.00, spotOnly.VatAmountEur, 4);
-        Assert.False(spotOnly.IncludesVat);
-
-        var withVat = calc.Calculate(intervals, monthCount: 1, new PricingProfile(
-            Name: "Full",
-            TradingFeeEurPerKwh: 0.01,
-            DistributionVariableEurPerKwh: 0.04,
-            DistributionFixedEurPerMonth: 2.00,
-            VatRate: 0.21,
-            IncludeVat: true));
-        // Subtotal = 1.00 + 0.10 + 0.40 + 2.00 = 3.50; VAT = 0.735; Total = 4.235
-        Assert.Equal(3.50, withVat.SubtotalExclVatEur, 4);
-        Assert.Equal(0.735, withVat.VatAmountEur, 4);
-        Assert.Equal(4.235, withVat.TotalEur, 4);
-        Assert.True(withVat.IncludesVat);
+        Assert.Equal(45.80, bill.ElectricityCostEur, 2);
+        Assert.Equal(8.32, bill.DistributionDeliveryEur, 2);
+        Assert.Equal(5.44, bill.DistributionCapacityEur, 2);
+        Assert.Equal(1.24, bill.MonthlyFeeEur, 2);
+        Assert.Equal(2.60, bill.TradingFeeEur, 2);
+        Assert.Equal(63.40, bill.SubtotalExclVatEur, 2);
+        Assert.Equal(13.31, bill.VatAmountEur, 2);
+        Assert.Equal(76.71, bill.TotalInclVatEur, 2);
     }
 
     [Fact]
-    public void SettingsStore_RoundTripsDirectoryPath()
+    public void BillCalculator_DinamiskaisConsumptionTiers_SelectCorrectMonthlyAndTradingFees()
+    {
+        var settings = BillingSettings.CreateDefault();
+        var dinamiskais = settings.Products.First(p => p.Id == "dinamiskais");
+        var calc = new BillCalculator();
+
+        // 0–49.99 kWh: €2.07/mo excl. VAT, €0 trading fee
+        var low = calc.CalculateMonth(MakeSyntheticMonth("2026-05", 30.0, 3.0), dinamiskais, settings);
+        Assert.Equal(2.07, low.MonthlyFeeEur, 2);
+        Assert.Equal(0.00, low.TradingFeeEur, 2);
+
+        // 50–149.99 kWh: €1.65/mo excl. VAT, €0.01238/kWh trading fee
+        var medLow = calc.CalculateMonth(MakeSyntheticMonth("2026-05", 100.0, 10.0), dinamiskais, settings);
+        Assert.Equal(1.65, medLow.MonthlyFeeEur, 2);
+        Assert.Equal(1.24, medLow.TradingFeeEur, 2);
+
+        // 150–399.99 kWh: €1.24/mo excl. VAT, €0.01238/kWh trading fee
+        var med = calc.CalculateMonth(MakeSyntheticMonth("2026-05", 200.0, 20.0), dinamiskais, settings);
+        Assert.Equal(1.24, med.MonthlyFeeEur, 2);
+        Assert.Equal(2.48, med.TradingFeeEur, 2);
+
+        // 400+ kWh: €0.83/mo excl. VAT, €0.01238/kWh trading fee
+        var high = calc.CalculateMonth(MakeSyntheticMonth("2026-05", 500.0, 50.0), dinamiskais, settings);
+        Assert.Equal(0.83, high.MonthlyFeeEur, 2);
+        Assert.Equal(6.19, high.TradingFeeEur, 2);
+    }
+
+    [Fact]
+    public void BillCalculator_AppliesEffectiveDatedProductRateChanges()
+    {
+        var settings = BillingSettings.CreateDefault();
+        var fixedProduct = new ElectricityProduct
+        {
+            Id = "fixed-test",
+            Name = "Fixed Test",
+            PricingKind = ProductPricingKind.Fixed,
+            RatePeriods =
+            [
+                new ProductRatePeriod { EffectiveFrom = "2025-01", FixedPriceEurPerKwh = 0.10, MonthlyFeeEur = 1.00 },
+                new ProductRatePeriod { EffectiveFrom = "2026-07", FixedPriceEurPerKwh = 0.20, MonthlyFeeEur = 2.00 }
+            ]
+        };
+
+        var june = MakeSyntheticMonth("2026-06", 100.0, 10.0);
+        var july = MakeSyntheticMonth("2026-07", 100.0, 10.0);
+
+        var calc = new BillCalculator();
+        var juneBill = calc.CalculateMonth(june, fixedProduct, settings);
+        var julyBill = calc.CalculateMonth(july, fixedProduct, settings);
+
+        Assert.Equal(10.00, juneBill.ElectricityCostEur, 2);
+        Assert.Equal(1.00, juneBill.MonthlyFeeEur, 2);
+
+        Assert.Equal(20.00, julyBill.ElectricityCostEur, 2);
+        Assert.Equal(2.00, julyBill.MonthlyFeeEur, 2);
+
+        var combined = calc.CalculatePeriod([june, july], fixedProduct, settings);
+        Assert.Equal(juneBill.TotalInclVatEur + julyBill.TotalInclVatEur, combined.TotalInclVatEur, 2);
+    }
+
+    [Fact]
+    public void BillCalculator_CompareProducts_ReturnsDifferencesVsPrimary()
+    {
+        var settings = BillingSettings.CreateDefault();
+        var month = MakeSyntheticMonth("2026-11", 200.0, 40.0); // spot 0.20/kWh -> fixed Izdevīgais should be cheaper
+
+        var calc = new BillCalculator();
+        var comparisons = calc.CompareProducts([month], settings);
+
+        Assert.True(comparisons.Count >= 2);
+        Assert.True(comparisons[0].IsPrimary);
+        Assert.Equal(0.0, comparisons[0].DifferenceVsPrimaryEur, 2);
+
+        var izdevigais = comparisons.First(c => c.Product.Id == "izdevigais");
+        Assert.True(izdevigais.DifferenceVsPrimaryEur < 0);
+    }
+
+    [Fact]
+    public void SettingsStore_RoundTripsDirectoryAndBillingSettings()
     {
         var tempFile = Path.Combine(Path.GetTempPath(), $"elektrum_settings_{Guid.NewGuid():N}.json");
         try
         {
             var store = new SettingsStore(tempFile);
-            Assert.Null(store.Load().LastDirectoryPath);
+            var initial = store.Load();
+            Assert.Null(initial.LastDirectoryPath);
+            Assert.NotNull(initial.Billing);
+            Assert.NotEmpty(initial.Billing!.Products);
 
-            store.Save(new AppSettings { LastDirectoryPath = @"C:\Example\Data" });
-            Assert.Equal(@"C:\Example\Data", store.Load().LastDirectoryPath);
+            var customBilling = initial.Billing with { Amperage = 25, Phases = 3 };
+            store.Save(new AppSettings { LastDirectoryPath = @"C:\Example\Data", Billing = customBilling });
+
+            var reloaded = store.Load();
+            Assert.Equal(@"C:\Example\Data", reloaded.LastDirectoryPath);
+            Assert.Equal(25, reloaded.Billing!.Amperage);
+            Assert.Equal(3, reloaded.Billing.Phases);
         }
         finally
         {
@@ -211,5 +305,21 @@ public sealed class ElektrumCoreTests
     {
         var start = new DateTime(y, m, d, h, min, 0);
         return new UsageInterval(start, start.AddMinutes(15), 15, "TEST", kwh, price, kwh * price);
+    }
+
+    private static MonthlyUsageFile MakeSyntheticMonth(string monthKey, double kwh, double spotCostEur)
+    {
+        var dt = DateTime.ParseExact(monthKey + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        return new MonthlyUsageFile(
+            FilePath: $"{monthKey}.xlsx",
+            FileName: $"{monthKey}.xlsx",
+            MonthKey: monthKey,
+            DisplayLabel: ElektrumExcelParser.FormatMonthLabel(monthKey),
+            ObjectEic: "TEST",
+            IntervalMinutes: 15,
+            Intervals: [new UsageInterval(dt, dt.AddMinutes(15), 15, "TEST", kwh, spotCostEur / kwh, spotCostEur)],
+            ReportedTotalKwh: kwh,
+            ReportedTotalCostEur: spotCostEur,
+            ReportedAveragePriceEurPerKwh: spotCostEur / kwh);
     }
 }

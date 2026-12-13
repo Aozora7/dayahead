@@ -28,6 +28,7 @@ public sealed record MonthlyTableDisplayRow(
     string HoursText,
     string KwhText,
     string CostText,
+    string EstBillText,
     string WeightedAvgPriceText,
     string MarketAvgPriceText,
     string PeakLoadText);
@@ -38,18 +39,40 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly IBillCalculator _billCalculator;
 
     private IReadOnlyList<MonthlyUsageFile> _loadedMonths = [];
+    private BillingSettings _billingSettings = BillingSettings.CreateDefault();
     private bool _suppressSelectionCallback;
+    private bool _suppressPresetCallback;
 
     private static readonly SolidColorBrush BrandBrush = ChartHelpers.ParseBrush("#1791E8");
     private static readonly SolidColorBrush TealBrush = ChartHelpers.ParseBrush("#12B886");
     private static readonly SolidColorBrush VioletBrush = ChartHelpers.ParseBrush("#7950F2");
     private static readonly SolidColorBrush AmberBrush = ChartHelpers.ParseBrush("#DFA638");
     private static readonly SolidColorBrush MutedBrush = ChartHelpers.ParseBrush("#909296");
+    private static readonly SolidColorBrush SavingGreenBrush = ChartHelpers.ParseBrush("#20C997");
+    private static readonly SolidColorBrush CostRedBrush = ChartHelpers.ParseBrush("#E06666");
+
+    private static readonly string[] ProductColorPalette =
+    [
+        "#1791E8", "#12B886", "#DFA638", "#9775FA", "#F06595", "#22B8CF", "#FD7E14"
+    ];
 
     public MainWindowViewModel(SettingsStore settingsStore, IBillCalculator billCalculator)
     {
         _settingsStore = settingsStore;
         _billCalculator = billCalculator;
+    }
+
+    // Navigation Tabs: 0 = Usage & Charts, 1 = Bills & Comparison, 2 = Rates & Products
+    [ObservableProperty] private int _activeTabIndex;
+    public bool IsUsageTab => ActiveTabIndex == 0;
+    public bool IsBillsTab => ActiveTabIndex == 1;
+    public bool IsRatesTab => ActiveTabIndex == 2;
+
+    partial void OnActiveTabIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsUsageTab));
+        OnPropertyChanged(nameof(IsBillsTab));
+        OnPropertyChanged(nameof(IsRatesTab));
     }
 
     [ObservableProperty] private string _currentDirectory = string.Empty;
@@ -58,6 +81,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _statusMessage = "Open a folder containing Elektrum .xlsx exports to begin.";
     [ObservableProperty] private string? _warningBanner;
     [ObservableProperty] private bool _hasWarningBanner;
+    [ObservableProperty] private string _ratesStatusMessage = string.Empty;
 
     public ObservableCollection<PeriodOption> PeriodOptions { get; } = [];
     [ObservableProperty] private PeriodOption? _selectedPeriod;
@@ -68,12 +92,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // KPI Cards
     [ObservableProperty] private string _kpiTotalKwh = "—";
     [ObservableProperty] private string _kpiAvgDailyKwh = string.Empty;
-    [ObservableProperty] private string _kpiTotalCost = "—";
-    [ObservableProperty] private string _kpiAvgDailyCost = string.Empty;
+    [ObservableProperty] private string _kpiTotalBill = "—";
+    [ObservableProperty] private string _kpiTotalBillSub = string.Empty;
+    [ObservableProperty] private string _kpiTotalSpotCost = "—";
+    [ObservableProperty] private string _kpiAvgDailySpotCost = string.Empty;
     [ObservableProperty] private string _kpiWeightedPrice = "—";
     [ObservableProperty] private string _kpiMarketPrice = string.Empty;
-    [ObservableProperty] private string _kpiPriceRange = "—";
-    [ObservableProperty] private string _kpiPriceRangeSub = string.Empty;
     [ObservableProperty] private string _kpiPeakLoad = "—";
     [ObservableProperty] private string _kpiHoursAnalyzed = string.Empty;
 
@@ -116,14 +140,52 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private IEnumerable<RectangularSection>? _trendSections;
     [ObservableProperty] private Func<int, ChartTooltipData?>? _trendTooltipProvider;
 
+    // Bills & Comparison Tab
+    [ObservableProperty] private string _primaryBillTitle = "Estimated Bill";
+    [ObservableProperty] private string _primaryBillTotalText = "—";
+    [ObservableProperty] private string _primaryBillSubtotalText = "—";
+    [ObservableProperty] private string _primaryBillVatText = "—";
+    [ObservableProperty] private string _primaryBillEffectiveRateText = "—";
+    [ObservableProperty] private string _bestAlternativeSummary = string.Empty;
+
+    public ObservableCollection<InvoiceLineDisplayRow> InvoiceLines { get; } = [];
+    public ObservableCollection<ProductComparisonDisplayRow> ProductComparisonRows { get; } = [];
+
+    [ObservableProperty] private IEnumerable<ISeries>? _billComparisonSeries;
+    [ObservableProperty] private IEnumerable<Axis>? _billComparisonXAxes;
+    [ObservableProperty] private IEnumerable<Axis>? _billComparisonYAxes;
+    [ObservableProperty] private IEnumerable<RectangularSection>? _billComparisonSections;
+    [ObservableProperty] private IEnumerable<ChartLegendItem>? _billComparisonLegend;
+    [ObservableProperty] private Func<int, ChartTooltipData?>? _billComparisonTooltipProvider;
+
+    // Rates & Products Editor Tab
+    public IReadOnlyList<string> PhaseOptions { get; } = ["1-Phase (1F)", "3-Phase (3F)"];
+    public IReadOnlyList<string> DistributionPresetOptions { get; } = ["Pamata-1", "Speciālais-1", "Custom"];
+    public IReadOnlyList<string> PricingKindOptions { get; } = ["Spot (Nord Pool)", "Fixed (€/kWh)"];
+
+    [ObservableProperty] private int _editPhaseIndex; // 0 = 1F, 1 = 3F
+    [ObservableProperty] private string _editAmperageText = "16";
+    [ObservableProperty] private string _editDistributionPreset = "Pamata-1";
+    [ObservableProperty] private string _editDeliveryRateText = "0.03962";
+    [ObservableProperty] private string _editCapacityRateText = "0.34";
+    [ObservableProperty] private string _editVatRateText = "21";
+    [ObservableProperty] private string _editCapacityPreviewText = "16 A × €0.34 = €5.44 / mo excl. VAT";
+
+    public ObservableCollection<EditableProductViewModel> EditableProducts { get; } = [];
+    [ObservableProperty] private EditableProductViewModel? _selectedEditableProduct;
+    [ObservableProperty] private EditableProductViewModel? _selectedPrimaryProduct;
+
     public bool CanSelectPrevious => SelectedPeriod is not null && PeriodOptions.IndexOf(SelectedPeriod) > 0;
     public bool CanSelectNext => SelectedPeriod is not null && PeriodOptions.IndexOf(SelectedPeriod) < PeriodOptions.Count - 1;
+    public bool CanDeleteSelectedProduct => SelectedEditableProduct is not null && EditableProducts.Count > 1;
 
     public async Task InitializeAsync()
     {
         var settings = _settingsStore.Load();
-        string? initialDir = settings.LastDirectoryPath;
+        _billingSettings = settings.Billing ?? BillingSettings.CreateDefault();
+        LoadBillingSettingsIntoEditor(_billingSettings);
 
+        string? initialDir = settings.LastDirectoryPath;
         if (string.IsNullOrWhiteSpace(initialDir) || !Directory.Exists(initialDir))
         {
             initialDir = TryFindDefaultDataDirectory();
@@ -162,7 +224,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             CurrentDirectory = result.DirectoryPath;
             if (persist && Directory.Exists(directoryPath))
             {
-                _settingsStore.Save(new AppSettings { LastDirectoryPath = directoryPath });
+                SaveAppSettings();
             }
 
             _loadedMonths = result.Months;
@@ -184,10 +246,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             try
             {
                 PeriodOptions.Clear();
-                MonthlyRows.Clear();
 
                 if (_loadedMonths.Count == 0)
                 {
+                    MonthlyRows.Clear();
                     HasData = false;
                     SelectedPeriod = null;
                     StatusMessage = "No matching Elektrum .xlsx files found in the selected directory.";
@@ -204,20 +266,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     PeriodOptions.Add(new PeriodOption(m.MonthKey, $"{m.DisplayLabel}  ({m.FileName})", m));
                 }
 
-                foreach (var row in UsageAnalytics.BuildMonthlyTable(_loadedMonths))
-                {
-                    MonthlyRows.Add(new MonthlyTableDisplayRow(
-                        MonthKey: row.MonthKey,
-                        DisplayLabel: row.DisplayLabel,
-                        FileName: row.FileName,
-                        HoursText: $"{row.TotalHours:0.#} h",
-                        KwhText: $"{row.TotalKwh:N2} kWh",
-                        CostText: FormatEur(row.TotalSpotCostEur),
-                        WeightedAvgPriceText: FormatPrice(row.WeightedAvgPriceEurPerKwh),
-                        MarketAvgPriceText: FormatPrice(row.SimpleAvgPriceEurPerKwh),
-                        PeakLoadText: $"{row.PeakHourlyKwh:N2} kWh/h"));
-                }
-
                 SelectedPeriod = PeriodOptions[0];
                 HasData = true;
                 StatusMessage = $"Loaded {_loadedMonths.Count} month(s) from {CurrentDirectory}";
@@ -227,12 +275,215 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 _suppressSelectionCallback = false;
             }
 
+            RebuildMonthlyTable();
             RebuildDashboard();
         }
         finally
         {
             IsLoading = false;
         }
+    }
+
+    private void SaveAppSettings()
+    {
+        _settingsStore.Save(new AppSettings
+        {
+            LastDirectoryPath = string.IsNullOrWhiteSpace(CurrentDirectory) ? null : CurrentDirectory,
+            Billing = _billingSettings
+        });
+    }
+
+    private void LoadBillingSettingsIntoEditor(BillingSettings settings)
+    {
+        _suppressPresetCallback = true;
+        try
+        {
+            EditPhaseIndex = settings.Phases >= 3 ? 1 : 0;
+            EditAmperageText = settings.Amperage.ToString(CultureInfo.InvariantCulture);
+            EditDistributionPreset = DistributionPresetOptions.Contains(settings.DistributionTariffPreset)
+                ? settings.DistributionTariffPreset
+                : "Custom";
+            EditDeliveryRateText = settings.DistributionDeliveryEurPerKwh.ToString("0.00000", CultureInfo.InvariantCulture);
+            EditCapacityRateText = settings.CapacityRatePerAmpEur.ToString("0.00", CultureInfo.InvariantCulture);
+            EditVatRateText = settings.VatRatePercent.ToString("0.##", CultureInfo.InvariantCulture);
+
+            EditableProducts.Clear();
+            foreach (var prod in settings.Products)
+            {
+                EditableProducts.Add(EditableProductViewModel.FromModel(prod));
+            }
+
+            SelectedPrimaryProduct = EditableProducts.FirstOrDefault(p => p.Id == settings.PrimaryProductId)
+                ?? EditableProducts.FirstOrDefault();
+            SelectedEditableProduct = SelectedPrimaryProduct;
+            UpdateCapacityPreview();
+        }
+        finally
+        {
+            _suppressPresetCallback = false;
+        }
+    }
+
+    partial void OnEditPhaseIndexChanged(int value)
+    {
+        if (!_suppressPresetCallback && EditDistributionPreset != "Custom")
+        {
+            ApplyDistributionPreset(EditDistributionPreset, value == 1 ? 3 : 1);
+        }
+        UpdateCapacityPreview();
+    }
+
+    partial void OnEditDistributionPresetChanged(string value)
+    {
+        if (!_suppressPresetCallback && value != "Custom")
+        {
+            ApplyDistributionPreset(value, EditPhaseIndex == 1 ? 3 : 1);
+        }
+        UpdateCapacityPreview();
+    }
+
+    partial void OnEditAmperageTextChanged(string value) => UpdateCapacityPreview();
+    partial void OnEditCapacityRateTextChanged(string value) => UpdateCapacityPreview();
+
+    partial void OnSelectedEditableProductChanged(EditableProductViewModel? value)
+    {
+        OnPropertyChanged(nameof(CanDeleteSelectedProduct));
+    }
+
+    private void ApplyDistributionPreset(string preset, int phases)
+    {
+        var (delivery, capacity) = BillingSettings.GetSadalesTiklsPreset(preset, phases);
+        EditDeliveryRateText = delivery.ToString("0.00000", CultureInfo.InvariantCulture);
+        EditCapacityRateText = capacity.ToString("0.00", CultureInfo.InvariantCulture);
+    }
+
+    private void UpdateCapacityPreview()
+    {
+        int amps = Math.Max(16, (int)Math.Round(ParseDouble(EditAmperageText, 16)));
+        double rate = ParseDouble(EditCapacityRateText, 0.34);
+        double monthly = Math.Round(amps * rate, 2, MidpointRounding.AwayFromZero);
+        EditCapacityPreviewText = $"{amps} A × €{rate:0.00} = €{monthly:N2} / mo excl. VAT (min 16 A)";
+    }
+
+    [RelayCommand]
+    private void SelectTab(string tabIndex)
+    {
+        if (int.TryParse(tabIndex, out int idx))
+            ActiveTabIndex = idx;
+    }
+
+    [RelayCommand]
+    private void AddProduct()
+    {
+        string color = ProductColorPalette[EditableProducts.Count % ProductColorPalette.Length];
+        var prod = new EditableProductViewModel
+        {
+            Id = "custom-" + Guid.NewGuid().ToString("N")[..6],
+            Name = $"Custom Plan {EditableProducts.Count + 1}",
+            PricingKindIndex = 1,
+            IsEnabledForComparison = true,
+            ColorHex = color
+        };
+        prod.RatePeriods.Add(new EditableRatePeriodViewModel
+        {
+            EffectiveFrom = "2025-01",
+            FixedPriceText = "0.12000",
+            MonthlyFeeText = "1.00",
+            Notes = "Custom rate (excl. VAT)"
+        });
+        EditableProducts.Add(prod);
+        SelectedEditableProduct = prod;
+        OnPropertyChanged(nameof(CanDeleteSelectedProduct));
+    }
+
+    [RelayCommand]
+    private void DeleteSelectedProduct()
+    {
+        if (SelectedEditableProduct is null || EditableProducts.Count <= 1)
+            return;
+
+        var toRemove = SelectedEditableProduct;
+        int idx = EditableProducts.IndexOf(toRemove);
+        EditableProducts.Remove(toRemove);
+
+        SelectedEditableProduct = EditableProducts[Math.Clamp(idx, 0, EditableProducts.Count - 1)];
+        if (ReferenceEquals(SelectedPrimaryProduct, toRemove))
+        {
+            SelectedPrimaryProduct = EditableProducts[0];
+        }
+        OnPropertyChanged(nameof(CanDeleteSelectedProduct));
+    }
+
+    [RelayCommand]
+    private void AddRatePeriod()
+    {
+        if (SelectedEditableProduct is null) return;
+
+        var last = SelectedEditableProduct.RatePeriods.LastOrDefault();
+        string nextMonth = "2026-01";
+        if (last is not null && DateTime.TryParseExact(last.EffectiveFrom + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+        {
+            nextMonth = dt.AddMonths(6).ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        }
+
+        SelectedEditableProduct.RatePeriods.Add(new EditableRatePeriodViewModel
+        {
+            EffectiveFrom = nextMonth,
+            MinKwhText = last?.MinKwhText ?? "0",
+            FixedPriceText = last?.FixedPriceText ?? "0.12000",
+            TradingFeeText = last?.TradingFeeText ?? "0.00000",
+            MonthlyFeeText = last?.MonthlyFeeText ?? "0.00",
+            Notes = "Rate change or tier"
+        });
+    }
+
+    [RelayCommand]
+    private void RemoveRatePeriod(EditableRatePeriodViewModel? period)
+    {
+        if (SelectedEditableProduct is null || period is null || SelectedEditableProduct.RatePeriods.Count <= 1)
+            return;
+
+        SelectedEditableProduct.RatePeriods.Remove(period);
+    }
+
+    [RelayCommand]
+    private void ApplyAndSaveRates()
+    {
+        var products = EditableProducts.Select(p => p.ToModel()).ToList();
+        if (products.Count == 0)
+            products = BillingSettings.CreateDefault().Products;
+
+        string primaryId = SelectedPrimaryProduct?.Id ?? products[0].Id;
+        if (products.All(p => p.Id != primaryId))
+            primaryId = products[0].Id;
+
+        _billingSettings = new BillingSettings
+        {
+            PrimaryProductId = primaryId,
+            Phases = EditPhaseIndex == 1 ? 3 : 1,
+            Amperage = Math.Max(1, (int)Math.Round(ParseDouble(EditAmperageText, 16))),
+            DistributionTariffPreset = EditDistributionPreset,
+            DistributionDeliveryEurPerKwh = Math.Max(0, ParseDouble(EditDeliveryRateText, 0.03962)),
+            CapacityRatePerAmpEur = Math.Max(0, ParseDouble(EditCapacityRateText, 0.34)),
+            VatRatePercent = Math.Max(0, ParseDouble(EditVatRateText, 21.0)),
+            Products = products
+        };
+
+        SaveAppSettings();
+        RebuildMonthlyTable();
+        RebuildDashboard();
+        RatesStatusMessage = $"Saved rates and recalculated bills at {DateTime.Now:HH:mm:ss}.";
+    }
+
+    [RelayCommand]
+    private void ResetDefaultRates()
+    {
+        _billingSettings = BillingSettings.CreateDefault();
+        LoadBillingSettingsIntoEditor(_billingSettings);
+        SaveAppSettings();
+        RebuildMonthlyTable();
+        RebuildDashboard();
+        RatesStatusMessage = "Reset all connection and product rates to defaults.";
     }
 
     partial void OnSelectedPeriodChanged(PeriodOption? value)
@@ -309,15 +560,52 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RebuildTrendChart();
     }
 
-    private IReadOnlyList<UsageInterval> GetActiveIntervals()
+    private IReadOnlyList<MonthlyUsageFile> GetActiveMonths()
     {
         if (SelectedPeriod is null || _loadedMonths.Count == 0)
             return [];
 
-        if (SelectedPeriod.MonthFile is not null)
-            return SelectedPeriod.MonthFile.Intervals;
+        return SelectedPeriod.MonthFile is not null
+            ? [SelectedPeriod.MonthFile]
+            : _loadedMonths;
+    }
 
-        return _loadedMonths.SelectMany(m => m.Intervals).ToList();
+    private IReadOnlyList<UsageInterval> GetActiveIntervals()
+    {
+        var months = GetActiveMonths();
+        if (months.Count == 0) return [];
+        if (months.Count == 1) return months[0].Intervals;
+        return months.SelectMany(m => m.Intervals).ToList();
+    }
+
+    private ElectricityProduct GetPrimaryProduct()
+        => _billingSettings.Products.FirstOrDefault(p => p.Id == _billingSettings.PrimaryProductId)
+           ?? _billingSettings.Products.FirstOrDefault()
+           ?? BillingSettings.CreateDefault().Products[0];
+
+    private void RebuildMonthlyTable()
+    {
+        MonthlyRows.Clear();
+        if (_loadedMonths.Count == 0) return;
+
+        var primary = GetPrimaryProduct();
+        var table = UsageAnalytics.BuildMonthlyTable(_loadedMonths);
+        for (int i = 0; i < table.Count; i++)
+        {
+            var row = table[i];
+            var bill = _billCalculator.CalculateMonth(_loadedMonths[i], primary, _billingSettings);
+            MonthlyRows.Add(new MonthlyTableDisplayRow(
+                MonthKey: row.MonthKey,
+                DisplayLabel: row.DisplayLabel,
+                FileName: row.FileName,
+                HoursText: $"{row.TotalHours:0.#} h",
+                KwhText: $"{row.TotalKwh:N2} kWh",
+                CostText: FormatEur(row.TotalSpotCostEur),
+                EstBillText: FormatEur(bill.TotalInclVatEur),
+                WeightedAvgPriceText: FormatPrice(row.WeightedAvgPriceEurPerKwh),
+                MarketAvgPriceText: FormatPrice(row.SimpleAvgPriceEurPerKwh),
+                PeakLoadText: $"{row.PeakHourlyKwh:N2} kWh/h"));
+        }
     }
 
     private void RebuildDashboard()
@@ -325,35 +613,284 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!HasData || SelectedPeriod is null)
             return;
 
+        var activeMonths = GetActiveMonths();
         var intervals = GetActiveIntervals();
-        int monthCount = SelectedPeriod.IsAllCombined ? _loadedMonths.Count : 1;
+        var primary = GetPrimaryProduct();
 
-        var summary = UsageAnalytics.ComputeSummary(intervals, monthCount, _billCalculator, PricingProfile.SpotExclVat);
-        UpdateKpis(summary);
+        var summary = UsageAnalytics.ComputeSummary(intervals);
+        var primaryBill = _billCalculator.CalculatePeriod(activeMonths, primary, _billingSettings);
+        UpdateKpis(summary, primaryBill);
 
         RebuildCostBucketChart(intervals);
         RebuildTimeOfDayChart(intervals);
         RebuildConsumptionBucketChart(intervals);
         RebuildTrendChart();
+        RebuildBillsAndComparison(activeMonths);
     }
 
-    private void UpdateKpis(UsageSummary s)
+    private void UpdateKpis(UsageSummary s, BillBreakdown primaryBill)
     {
         KpiTotalKwh = $"{s.TotalKwh:N1} kWh";
         KpiAvgDailyKwh = $"Avg {s.AverageDailyKwh:N2} kWh / day · {s.AverageHourlyKwh:N3} kWh / h";
 
-        KpiTotalCost = FormatEur(s.TotalSpotCostEur);
+        KpiTotalBill = FormatEur(primaryBill.TotalInclVatEur);
+        KpiTotalBillSub = $"{primaryBill.ProductName} · {FormatPriceShort(primaryBill.EffectiveEurPerKwhInclVat)}/kWh incl. VAT";
+
+        KpiTotalSpotCost = FormatEur(s.TotalSpotCostEur);
         double avgDailyCost = s.DayCount > 0 ? s.TotalSpotCostEur / s.DayCount : 0;
-        KpiAvgDailyCost = $"Excl. VAT · Avg {FormatEur(avgDailyCost)} / day";
+        KpiAvgDailySpotCost = $"Excl. VAT · Avg {FormatEur(avgDailyCost)} / day";
 
         KpiWeightedPrice = FormatPrice(s.WeightedAvgPriceEurPerKwh);
         KpiMarketPrice = $"Market avg {FormatPrice(s.SimpleAvgPriceEurPerKwh)}";
 
-        KpiPriceRange = $"{FormatPriceShort(s.MinPriceEurPerKwh)} – {FormatPriceShort(s.MaxPriceEurPerKwh)}";
-        KpiPriceRangeSub = "Min – Max spot €/kWh";
-
         KpiPeakLoad = $"{s.PeakHourlyKwh:N2} kWh/h";
         KpiHoursAnalyzed = $"{s.TotalHours:N0} hours · {s.DayCount} days";
+    }
+
+    private void RebuildBillsAndComparison(IReadOnlyList<MonthlyUsageFile> activeMonths)
+    {
+        InvoiceLines.Clear();
+        ProductComparisonRows.Clear();
+
+        if (activeMonths.Count == 0)
+            return;
+
+        var comparisons = _billCalculator.CompareProducts(activeMonths, _billingSettings);
+        if (comparisons.Count == 0)
+            return;
+
+        var primaryRow = comparisons.First(c => c.IsPrimary);
+        var pb = primaryRow.Bill;
+        var primaryProduct = primaryRow.Product;
+
+        PrimaryBillTitle = $"{primaryProduct.Name} — {(activeMonths.Count == 1 ? activeMonths[0].DisplayLabel : $"{activeMonths.Count} Months Combined")}";
+        PrimaryBillTotalText = FormatEur(pb.TotalInclVatEur);
+        PrimaryBillSubtotalText = FormatEur(pb.SubtotalExclVatEur);
+        PrimaryBillVatText = FormatEur(pb.VatAmountEur);
+        PrimaryBillEffectiveRateText = $"{FormatPrice(pb.EffectiveEurPerKwhInclVat)} (all-in incl. VAT)";
+
+        // Build invoice-style itemized lines matching Elektrum bill
+        double avgElecRate = pb.TotalKwh > 0 ? pb.ElectricityCostEur / pb.TotalKwh : 0;
+        int billedAmps = Math.Max(16, _billingSettings.Amperage);
+        string phaseLabel = _billingSettings.Phases >= 3 ? "3F" : "1F";
+
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Electricity",
+            primaryProduct.Name,
+            $"{pb.TotalKwh:N2} kWh",
+            FormatPrice(avgElecRate),
+            FormatEur(pb.ElectricityCostEur)));
+
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Distribution",
+            $"Delivery ({_billingSettings.DistributionTariffPreset} {phaseLabel})",
+            $"{pb.TotalKwh:N2} kWh",
+            FormatPrice(_billingSettings.DistributionDeliveryEurPerKwh),
+            FormatEur(pb.DistributionDeliveryEur)));
+
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Distribution",
+            $"Capacity maintenance ({billedAmps} A × {pb.MonthCount} mo)",
+            $"{billedAmps * pb.MonthCount} A·mo",
+            $"€{_billingSettings.CapacityRatePerAmpEur:0.00}/A",
+            FormatEur(pb.DistributionCapacityEur)));
+
+        var lastMonth = activeMonths[^1];
+        var sampleRate = _billCalculator.ResolveRatePeriod(primaryProduct, lastMonth.MonthKey, lastMonth.TotalKwh);
+        string monthlyFeeRateText = activeMonths.Count == 1
+            ? $"€{sampleRate.MonthlyFeeEur:0.00}/mo"
+            : $"€{(pb.MonthCount > 0 ? pb.MonthlyFeeEur / pb.MonthCount : 0):0.00}/mo avg";
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Product Fees",
+            "Monthly fee (Mēneša maksa)",
+            $"{pb.MonthCount} mo",
+            monthlyFeeRateText,
+            FormatEur(pb.MonthlyFeeEur)));
+
+        if (pb.TradingFeeEur > 0 || primaryProduct.PricingKind == ProductPricingKind.Spot)
+        {
+            double avgTradingRate = pb.TotalKwh > 0 ? pb.TradingFeeEur / pb.TotalKwh : sampleRate.TradingFeeEurPerKwh;
+            InvoiceLines.Add(new InvoiceLineDisplayRow(
+                "Product Fees",
+                "Trading service fee (Tirdzniecības pakalpojums)",
+                $"{pb.TotalKwh:N2} kWh",
+                FormatPrice(activeMonths.Count == 1 ? sampleRate.TradingFeeEurPerKwh : avgTradingRate),
+                FormatEur(pb.TradingFeeEur)));
+        }
+
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Summary",
+            "Taxable subtotal (excl. VAT)",
+            string.Empty,
+            string.Empty,
+            FormatEur(pb.SubtotalExclVatEur),
+            IsSubtotal: true));
+
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Tax",
+            $"VAT ({pb.VatRatePercent:0.##}%)",
+            string.Empty,
+            string.Empty,
+            FormatEur(pb.VatAmountEur)));
+
+        InvoiceLines.Add(new InvoiceLineDisplayRow(
+            "Total",
+            "Estimated Bill Total (incl. VAT)",
+            string.Empty,
+            FormatPrice(pb.EffectiveEurPerKwhInclVat),
+            FormatEur(pb.TotalInclVatEur),
+            IsSubtotal: true));
+
+        // Product Comparison table
+        foreach (var c in comparisons)
+        {
+            string diffText;
+            IBrush diffBrush;
+            if (c.IsPrimary)
+            {
+                diffText = "Current Plan";
+                diffBrush = BrandBrush;
+            }
+            else if (Math.Abs(c.DifferenceVsPrimaryEur) < 0.005)
+            {
+                diffText = "€0.00 (0.0%)";
+                diffBrush = MutedBrush;
+            }
+            else if (c.DifferenceVsPrimaryEur < 0)
+            {
+                diffText = $"-{FormatEur(Math.Abs(c.DifferenceVsPrimaryEur))} ({c.DifferenceVsPrimaryPct:0.0}%)";
+                diffBrush = SavingGreenBrush;
+            }
+            else
+            {
+                diffText = $"+{FormatEur(c.DifferenceVsPrimaryEur)} (+{c.DifferenceVsPrimaryPct:0.0}%)";
+                diffBrush = CostRedBrush;
+            }
+
+            ProductComparisonRows.Add(new ProductComparisonDisplayRow(
+                ProductName: c.Product.Name,
+                PricingType: c.Product.PricingKind == ProductPricingKind.Spot ? "Spot" : "Fixed",
+                IsPrimary: c.IsPrimary,
+                ColorBrush: ChartHelpers.ParseBrush(c.Product.ColorHex),
+                ElectricityText: FormatEur(c.Bill.ElectricityCostEur),
+                DistributionText: FormatEur(c.Bill.DistributionTotalEur),
+                FeesText: FormatEur(c.Bill.ProductFeesTotalEur),
+                SubtotalText: FormatEur(c.Bill.SubtotalExclVatEur),
+                VatText: FormatEur(c.Bill.VatAmountEur),
+                TotalInclVatText: FormatEur(c.Bill.TotalInclVatEur),
+                EffectiveRateText: FormatPrice(c.Bill.EffectiveEurPerKwhInclVat),
+                DifferenceText: diffText,
+                DifferenceBrush: diffBrush));
+        }
+
+        // Headline comparison summary
+        var cheapest = comparisons.OrderBy(c => c.Bill.TotalInclVatEur).First();
+        if (cheapest.IsPrimary)
+        {
+            var nextBest = comparisons.Where(c => !c.IsPrimary).OrderBy(c => c.Bill.TotalInclVatEur).FirstOrDefault();
+            BestAlternativeSummary = nextBest is not null
+                ? $"{primaryProduct.Name} is the cheapest plan — saving {FormatEur(nextBest.DifferenceVsPrimaryEur)} vs {nextBest.Product.Name}."
+                : $"{primaryProduct.Name} total: {FormatEur(pb.TotalInclVatEur)} incl. VAT.";
+        }
+        else
+        {
+            BestAlternativeSummary = $"{cheapest.Product.Name} would have been {FormatEur(Math.Abs(cheapest.DifferenceVsPrimaryEur))} ({Math.Abs(cheapest.DifferenceVsPrimaryPct):0.1}%) cheaper than {primaryProduct.Name}.";
+        }
+
+        // Build Bill Comparison Chart (monthly grouped bars across all loaded months when All Combined, or product bars for single month)
+        BuildBillComparisonChart(comparisons, activeMonths);
+    }
+
+    private void BuildBillComparisonChart(
+        List<ProductComparisonRow> comparisons,
+        IReadOnlyList<MonthlyUsageFile> activeMonths)
+    {
+        if (activeMonths.Count == 1)
+        {
+            var labels = comparisons.Select(c => c.Product.Name).ToList();
+            var values = comparisons.Select(c => c.Bill.TotalInclVatEur).ToArray();
+            BillComparisonSeries =
+            [
+                new ColumnSeries<double>
+                {
+                    Name = "Total Bill (incl. VAT)",
+                    Values = values,
+                    Fill = new SolidColorPaint(ChartHelpers.ParseSkColor("#1791E8")),
+                    Rx = 4,
+                    Ry = 4,
+                    MaxBarWidth = 54
+                }
+            ];
+            BillComparisonLegend = [];
+            BillComparisonXAxes = ChartHelpers.BuildCategoryXAxis(labels, isLineChart: false, rotation: 0, textSize: 12);
+            var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(values.Length > 0 ? values.Max() : 10, ChartHelpers.FormatEurTick);
+            BillComparisonYAxes = yAxes;
+            BillComparisonSections = ChartHelpers.BuildAxisSpineSections(-0.5, minY);
+
+            BillComparisonTooltipProvider = idx =>
+            {
+                if (idx < 0 || idx >= comparisons.Count) return null;
+                var c = comparisons[idx];
+                return new ChartTooltipData(
+                    Header: $"{c.Product.Name} ({activeMonths[0].DisplayLabel})",
+                    Rows:
+                    [
+                        new ChartTooltipRow(ChartHelpers.ParseBrush(c.Product.ColorHex), "Total (incl. VAT)", FormatEur(c.Bill.TotalInclVatEur)),
+                        new ChartTooltipRow(BrandBrush, "Electricity (excl. VAT)", FormatEur(c.Bill.ElectricityCostEur)),
+                        new ChartTooltipRow(MutedBrush, "Distribution + Fees", FormatEur(c.Bill.DistributionTotalEur + c.Bill.ProductFeesTotalEur)),
+                        new ChartTooltipRow(AmberBrush, $"VAT ({c.Bill.VatRatePercent:0.##}%)", FormatEur(c.Bill.VatAmountEur))
+                    ]);
+            };
+        }
+        else
+        {
+            var monthLabels = activeMonths.Select(m => m.DisplayLabel).ToList();
+            var seriesList = new List<ISeries>();
+            var legendList = new List<ChartLegendItem>();
+            double maxVal = 10;
+
+            foreach (var c in comparisons)
+            {
+                var vals = c.MonthlyBills.Select(mb => mb.MonthlyBill.TotalInclVatEur).ToArray();
+                if (vals.Length > 0) maxVal = Math.Max(maxVal, vals.Max());
+
+                seriesList.Add(new ColumnSeries<double>
+                {
+                    Name = c.Product.Name,
+                    Values = vals,
+                    Fill = new SolidColorPaint(ChartHelpers.ParseSkColor(c.Product.ColorHex)),
+                    Rx = 2,
+                    Ry = 2,
+                    MaxBarWidth = 24
+                });
+
+                legendList.Add(new ChartLegendItem(ChartHelpers.ParseBrush(c.Product.ColorHex), c.Product.Name));
+            }
+
+            BillComparisonSeries = seriesList;
+            BillComparisonLegend = legendList;
+            BillComparisonXAxes = ChartHelpers.BuildCategoryXAxis(monthLabels, isLineChart: false, rotation: -25, textSize: 11.5);
+            var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(maxVal, ChartHelpers.FormatEurTick);
+            BillComparisonYAxes = yAxes;
+            BillComparisonSections = ChartHelpers.BuildAxisSpineSections(-0.5, minY);
+
+            BillComparisonTooltipProvider = idx =>
+            {
+                if (idx < 0 || idx >= activeMonths.Count) return null;
+                var rows = comparisons.Select(c =>
+                {
+                    var mb = c.MonthlyBills[idx].MonthlyBill;
+                    return new ChartTooltipRow(
+                        ChartHelpers.ParseBrush(c.Product.ColorHex),
+                        c.Product.Name,
+                        FormatEur(mb.TotalInclVatEur));
+                }).ToList();
+
+                return new ChartTooltipData(
+                    Header: $"{activeMonths[idx].DisplayLabel} — {activeMonths[idx].TotalKwh:N1} kWh",
+                    Rows: rows);
+            };
+        }
     }
 
     private void RebuildCostBucketChart(IReadOnlyList<UsageInterval> intervals)
@@ -554,6 +1091,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     new ChartTooltipRow(MutedBrush, "Market avg price", FormatPrice(p.SimpleAvgPriceEurPerKwh))
                 ]);
         };
+    }
+
+    private static double ParseDouble(string? text, double fallback)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return fallback;
+        var norm = text.Trim().Replace(',', '.');
+        return double.TryParse(norm, NumberStyles.Float, CultureInfo.InvariantCulture, out var val) ? val : fallback;
     }
 
     private static string FormatEur(double eur)

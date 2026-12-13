@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Elektrum.Core.Models;
 
 namespace Elektrum.Core.Persistence;
@@ -8,7 +9,8 @@ public sealed class SettingsStore
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
     private readonly string _settingsFilePath;
@@ -33,14 +35,19 @@ public sealed class SettingsStore
         try
         {
             if (!File.Exists(_settingsFilePath))
-                return new AppSettings();
+                return new AppSettings { Billing = BillingSettings.CreateDefault() };
 
             var json = File.ReadAllText(_settingsFilePath);
-            return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            if (loaded.Billing is null || loaded.Billing.Products.Count == 0)
+            {
+                loaded = loaded with { Billing = BillingSettings.CreateDefault() };
+            }
+            return loaded;
         }
         catch
         {
-            return new AppSettings();
+            return new AppSettings { Billing = BillingSettings.CreateDefault() };
         }
     }
 

@@ -68,8 +68,7 @@ public sealed record UsageSummary(
     double TotalHours,
     int DayCount,
     double AverageDailyKwh,
-    double AverageHourlyKwh,
-    BillBreakdown Bill);
+    double AverageHourlyKwh);
 
 public sealed record MonthlyTableRow(
     string MonthKey,
@@ -145,18 +144,11 @@ public static class UsageAnalytics
         return result;
     }
 
-    public static UsageSummary ComputeSummary(
-        IReadOnlyList<UsageInterval> intervals,
-        int monthCount,
-        IBillCalculator? billCalculator = null,
-        PricingProfile? pricingProfile = null)
+    public static UsageSummary ComputeSummary(IReadOnlyList<UsageInterval> intervals)
     {
-        var calc = billCalculator ?? new BillCalculator();
-        var bill = calc.Calculate(intervals, monthCount, pricingProfile);
-
         if (intervals.Count == 0)
         {
-            return new UsageSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, bill);
+            return new UsageSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
 
         double totalKwh = 0;
@@ -198,8 +190,7 @@ public static class UsageAnalytics
             TotalHours: totalHours,
             DayCount: dayCount,
             AverageDailyKwh: avgDailyKwh,
-            AverageHourlyKwh: avgHourlyKwh,
-            Bill: bill);
+            AverageHourlyKwh: avgHourlyKwh);
     }
 
     public static List<CostBucketPoint> ComputeCostBuckets(
@@ -338,7 +329,7 @@ public static class UsageAnalytics
         var result = new List<PeriodTrendPoint>(months.Count);
         foreach (var m in months)
         {
-            var summary = ComputeSummary(m.Intervals, 1);
+            var summary = ComputeSummary(m.Intervals);
             result.Add(new PeriodTrendPoint(
                 Key: m.MonthKey,
                 Label: m.DisplayLabel,
@@ -381,7 +372,7 @@ public static class UsageAnalytics
         var rows = new List<MonthlyTableRow>(months.Count);
         foreach (var m in months)
         {
-            var s = ComputeSummary(m.Intervals, 1);
+            var s = ComputeSummary(m.Intervals);
             rows.Add(new MonthlyTableRow(
                 MonthKey: m.MonthKey,
                 DisplayLabel: m.DisplayLabel,
