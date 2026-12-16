@@ -235,8 +235,17 @@ public sealed record ProductComparisonRow(
     double DifferenceVsPrimaryPct,
     IReadOnlyList<(string MonthKey, string DisplayLabel, BillBreakdown MonthlyBill)> MonthlyBills);
 
+public sealed record ChartPreferences
+{
+    public string TimeOfDayMode { get; init; } = "avg";
+    public string TrendMetric { get; init; } = "kwh";
+    public SpotPriceDayRange SpotPriceDayRange { get; init; } = SpotPriceDayRange.Both;
+    public SpotPriceDisplayMode SpotPriceDisplayMode { get; init; } = SpotPriceDisplayMode.Raw;
+}
+
 public sealed record AppSettings
 {
     public string? LastDirectoryPath { get; init; }
     public BillingSettings? Billing { get; init; }
+    public ChartPreferences? ChartPreferences { get; init; }
 }

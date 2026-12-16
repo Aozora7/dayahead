@@ -35,6 +35,9 @@ public sealed partial class SpotPricesViewModel : ObservableObject
     private BillingSettings _billingSettings = BillingSettings.CreateDefault();
     private double _referenceMonthlyKwh = 150.0;
     private bool _hasLoadedOnce;
+    private bool _suppressPreferenceCallback;
+
+    public event Action? PreferencesChanged;
 
     private static readonly SolidColorBrush BrandBrush = ChartHelpers.ParseBrush("#1791E8");
     private static readonly SolidColorBrush TealBrush = ChartHelpers.ParseBrush("#12B886");
@@ -60,6 +63,8 @@ public sealed partial class SpotPricesViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTomorrowRange));
         OnPropertyChanged(nameof(IsBothRange));
         RebuildView();
+        if (!_suppressPreferenceCallback)
+            PreferencesChanged?.Invoke();
     }
 
     // Price mode selection: Raw / Incl. VAT / Incl. VAT + Fees
@@ -74,6 +79,22 @@ public sealed partial class SpotPricesViewModel : ObservableObject
         OnPropertyChanged(nameof(IsInclVatMode));
         OnPropertyChanged(nameof(IsInclVatAndFeesMode));
         RebuildView();
+        if (!_suppressPreferenceCallback)
+            PreferencesChanged?.Invoke();
+    }
+
+    public void ApplyPreferences(SpotPriceDayRange dayRange, SpotPriceDisplayMode priceMode)
+    {
+        _suppressPreferenceCallback = true;
+        try
+        {
+            SelectedDayRange = dayRange;
+            SelectedPriceMode = priceMode;
+        }
+        finally
+        {
+            _suppressPreferenceCallback = false;
+        }
     }
 
     // Loading & status

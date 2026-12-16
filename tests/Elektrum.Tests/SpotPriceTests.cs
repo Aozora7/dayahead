@@ -171,6 +171,49 @@ public sealed class SpotPriceTests
         Assert.Equal(0.015, cheapest.AveragePriceEurPerKwh, 6);
     }
 
+    [Fact]
+    public void SettingsStore_PersistsChartPreferences_AndHandlesLegacySettings()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "elektrum_prefs_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var settingsPath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            var store = new SettingsStore(settingsPath);
+            store.Save(new AppSettings
+            {
+                LastDirectoryPath = @"C:\example",
+                Billing = BillingSettings.CreateDefault(),
+                ChartPreferences = new ChartPreferences
+                {
+                    TimeOfDayMode = "total",
+                    TrendMetric = "price",
+                    SpotPriceDayRange = SpotPriceDayRange.Today,
+                    SpotPriceDisplayMode = SpotPriceDisplayMode.InclVatAndFees
+                }
+            });
+
+            var loaded = store.Load();
+            Assert.NotNull(loaded.ChartPreferences);
+            Assert.Equal("total", loaded.ChartPreferences!.TimeOfDayMode);
+            Assert.Equal("price", loaded.ChartPreferences.TrendMetric);
+            Assert.Equal(SpotPriceDayRange.Today, loaded.ChartPreferences.SpotPriceDayRange);
+            Assert.Equal(SpotPriceDisplayMode.InclVatAndFees, loaded.ChartPreferences.SpotPriceDisplayMode);
+
+            // Legacy settings file without chartPreferences still loads cleanly
+            File.WriteAllText(settingsPath, """{"lastDirectoryPath":"C:\\legacy"}""");
+            var legacy = store.Load();
+            Assert.Equal(@"C:\legacy", legacy.LastDirectoryPath);
+            Assert.Null(legacy.ChartPreferences);
+            Assert.NotNull(legacy.Billing);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static List<SpotPricePoint> GenerateDayPoints(DateOnly date, int count, double baseEurPerMwh)
     {
         var start = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);

@@ -67,6 +67,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _settingsStore = settingsStore;
         _billCalculator = billCalculator;
         SpotPrices = spotPrices;
+        SpotPrices.PreferencesChanged += SaveAppSettings;
     }
 
     // Navigation Tabs: 0 = Usage & Charts, 1 = Bills & Comparison, 2 = Spot Prices, 3 = Rates & Products
@@ -198,6 +199,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var settings = _settingsStore.Load();
         _billingSettings = settings.Billing ?? BillingSettings.CreateDefault();
         LoadBillingSettingsIntoEditor(_billingSettings);
+
+        var prefs = settings.ChartPreferences ?? new ChartPreferences();
+        ApplyChartPreferences(prefs);
         UpdateSpotPricesBillingContext();
 
         string? initialDir = settings.LastDirectoryPath;
@@ -307,8 +311,30 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _settingsStore.Save(new AppSettings
         {
             LastDirectoryPath = string.IsNullOrWhiteSpace(CurrentDirectory) ? null : CurrentDirectory,
-            Billing = _billingSettings
+            Billing = _billingSettings,
+            ChartPreferences = new ChartPreferences
+            {
+                TimeOfDayMode = IsTimeOfDayTotalMode ? "total" : "avg",
+                TrendMetric = TrendMetric,
+                SpotPriceDayRange = SpotPrices.SelectedDayRange,
+                SpotPriceDisplayMode = SpotPrices.SelectedPriceMode
+            }
         });
+    }
+
+    private void ApplyChartPreferences(ChartPreferences prefs)
+    {
+        bool isTotal = string.Equals(prefs.TimeOfDayMode, "total", StringComparison.OrdinalIgnoreCase);
+        IsTimeOfDayAvgMode = !isTotal;
+        IsTimeOfDayTotalMode = isTotal;
+
+        string metric = prefs.TrendMetric is "cost" or "price" ? prefs.TrendMetric : "kwh";
+        TrendMetric = metric;
+        IsTrendKwh = metric == "kwh";
+        IsTrendCost = metric == "cost";
+        IsTrendPrice = metric == "price";
+
+        SpotPrices.ApplyPreferences(prefs.SpotPriceDayRange, prefs.SpotPriceDisplayMode);
     }
 
     private void LoadBillingSettingsIntoEditor(BillingSettings settings)
@@ -573,6 +599,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         IsTimeOfDayAvgMode = mode == "avg";
         IsTimeOfDayTotalMode = mode == "total";
+        SaveAppSettings();
         RebuildTimeOfDayChart(GetActiveIntervals());
     }
 
@@ -583,6 +610,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsTrendKwh = metric == "kwh";
         IsTrendCost = metric == "cost";
         IsTrendPrice = metric == "price";
+        SaveAppSettings();
         RebuildTrendChart();
     }
 
