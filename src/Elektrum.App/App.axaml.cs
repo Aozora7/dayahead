@@ -4,6 +4,7 @@ using Avalonia.Markup.Xaml;
 using Elektrum.App.ViewModels;
 using Elektrum.App.Views;
 using Elektrum.Core.Domain;
+using Elektrum.Core.Market;
 using Elektrum.Core.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,7 +23,11 @@ public partial class App : Application
     {
         var services = new ServiceCollection();
         services.AddSingleton(_ => new SettingsStore());
+        services.AddSingleton(_ => new SpotPriceCacheStore());
+        services.AddSingleton<ISpotPriceClient>(_ => new EleringSpotPriceClient());
+        services.AddSingleton<ISpotPriceService, SpotPriceService>();
         services.AddSingleton<IBillCalculator, BillCalculator>();
+        services.AddSingleton<SpotPricesViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
 

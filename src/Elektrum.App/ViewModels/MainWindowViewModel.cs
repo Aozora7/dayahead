@@ -57,23 +57,36 @@ public sealed partial class MainWindowViewModel : ObservableObject
         "#1791E8", "#12B886", "#DFA638", "#9775FA", "#F06595", "#22B8CF", "#FD7E14"
     ];
 
-    public MainWindowViewModel(SettingsStore settingsStore, IBillCalculator billCalculator)
+    public SpotPricesViewModel SpotPrices { get; }
+
+    public MainWindowViewModel(
+        SettingsStore settingsStore,
+        IBillCalculator billCalculator,
+        SpotPricesViewModel spotPrices)
     {
         _settingsStore = settingsStore;
         _billCalculator = billCalculator;
+        SpotPrices = spotPrices;
     }
 
-    // Navigation Tabs: 0 = Usage & Charts, 1 = Bills & Comparison, 2 = Rates & Products
+    // Navigation Tabs: 0 = Usage & Charts, 1 = Bills & Comparison, 2 = Spot Prices, 3 = Rates & Products
     [ObservableProperty] private int _activeTabIndex;
     public bool IsUsageTab => ActiveTabIndex == 0;
     public bool IsBillsTab => ActiveTabIndex == 1;
-    public bool IsRatesTab => ActiveTabIndex == 2;
+    public bool IsSpotPricesTab => ActiveTabIndex == 2;
+    public bool IsRatesTab => ActiveTabIndex == 3;
 
     partial void OnActiveTabIndexChanged(int value)
     {
         OnPropertyChanged(nameof(IsUsageTab));
         OnPropertyChanged(nameof(IsBillsTab));
+        OnPropertyChanged(nameof(IsSpotPricesTab));
         OnPropertyChanged(nameof(IsRatesTab));
+
+        if (value == 2)
+        {
+            _ = SpotPrices.EnsureLoadedAsync();
+        }
     }
 
     [ObservableProperty] private string _currentDirectory = string.Empty;
@@ -185,6 +198,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var settings = _settingsStore.Load();
         _billingSettings = settings.Billing ?? BillingSettings.CreateDefault();
         LoadBillingSettingsIntoEditor(_billingSettings);
+        UpdateSpotPricesBillingContext();
 
         string? initialDir = settings.LastDirectoryPath;
         if (string.IsNullOrWhiteSpace(initialDir) || !Directory.Exists(initialDir))
@@ -196,6 +210,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             await LoadDirectoryAsync(initialDir, persist: !string.IsNullOrWhiteSpace(settings.LastDirectoryPath));
         }
+
+        _ = SpotPrices.EnsureLoadedAsync();
     }
 
     private static string? TryFindDefaultDataDirectory()
@@ -278,6 +294,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
             RebuildMonthlyTable();
             RebuildDashboard();
+            UpdateSpotPricesBillingContext();
         }
         finally
         {
@@ -473,6 +490,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SaveAppSettings();
         RebuildMonthlyTable();
         RebuildDashboard();
+        UpdateSpotPricesBillingContext();
         RatesStatusMessage = $"Saved rates and recalculated bills at {DateTime.Now:HH:mm:ss}.";
     }
 
@@ -484,7 +502,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SaveAppSettings();
         RebuildMonthlyTable();
         RebuildDashboard();
+        UpdateSpotPricesBillingContext();
         RatesStatusMessage = "Reset all connection and product rates to defaults.";
+    }
+
+    private void UpdateSpotPricesBillingContext()
+    {
+        double referenceKwh = _loadedMonths.Count > 0 ? _loadedMonths[^1].TotalKwh : 150.0;
+        SpotPrices.UpdateBillingContext(_billingSettings, referenceKwh);
     }
 
     partial void OnSelectedPeriodChanged(PeriodOption? value)
