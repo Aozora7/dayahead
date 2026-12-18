@@ -1,39 +1,40 @@
-# Elektrum — Agent Guide
+# DayAhead — Agent Guide
 
-Elektrum is a local-first Windows desktop application for analyzing Latvian electricity usage exports (`.xlsx`), visualizing consumption and Nord Pool spot price distributions, calculating itemized electricity bills, and comparing alternative electricity products over time. Built with **C# / .NET 10 + Avalonia UI 12**, following the same stack and visual conventions as `D:\Code\tally`.
+DayAhead is a local-first Windows desktop application for analyzing electricity usage exports (`.xlsx`), visualizing consumption and Nord Pool spot price distributions, calculating itemized electricity bills, and comparing alternative electricity products over time. Built with **C# / .NET 10 + Avalonia UI 12**, following the same stack and visual conventions as `D:\Code\tally`.
 
 ---
 
 ## Automated QA & Git Hygiene (CRITICAL)
 
-- **Build & Test Gate:** After completing any set of code changes, you MUST run `dotnet build` and `dotnet test` in the terminal (use `-c Release` if a Debug instance of `Elektrum.exe` is currently running). Fix all compiler warnings, nullable warnings, Avalonia XAML/compiled-binding warnings, and test failures immediately and re-run to verify.
-- **Privacy & Git Safety:** `/data/` contains real personal Elektrum `.xlsx` exports for local testing and is ignored by `.gitignore`. **NEVER commit `/data/`, EIC codes, meter numbers, personal invoice PDFs/screenshots, or copy personal usage/billing data into source files, docs, or tests.** Integration tests that optionally read `data/` must skip gracefully when absent.
+- **Build & Test Gate:** After completing any set of code changes, you MUST run `dotnet build` and `dotnet test` in the terminal (use `-c Release` if a Debug instance of `DayAhead.exe` is currently running). Fix all compiler warnings, nullable warnings, Avalonia XAML/compiled-binding warnings, and test failures immediately and re-run to verify.
+- **Privacy & Git Safety:** `/data/` contains real personal Elektrum `.xlsx` exports for local testing and is ignored by `.gitignore`. **NEVER commit `/data/`, EIC codes, meter numbers, personal invoice PDFs/screenshots, or copy personal usage/billing data into source files, docs, or tests.** (`docs/screenshot.png` intentionally shows anonymized summary charts for the README with no EIC/meter/local path exposed.) Integration tests that optionally read `data/` must skip gracefully when absent.
 - **No Visual Studio / No C++ Build Tools:** Keep the project buildable purely from PowerShell/CLI (`dotnet build`, `dotnet test`, `dotnet run`, `.\publish.ps1`) using the `.NET 10 SDK`. Do **not** enable `PublishAot`.
 
 ---
 
 ## Solution Structure & Tech Stack
 
-- **Projects (`Elektrum.sln`):**
-  - `src/Elektrum.Core` (`net10.0`) — Pure .NET class library (models, OpenXML `.xlsx` parser, directory loader, usage analytics, bill calculator, JSON settings store). Zero Avalonia dependency.
-  - `src/Elektrum.App` (`net10.0`, `WinExe`, `AssemblyName=Elektrum`) — Avalonia 12 desktop executable with DI, views, ViewModels, custom `CartesianChartCard`, dark theme styles, and Elektrum logo assets (`Assets/icon.ico`, `Assets/icon.png`).
-  - `tests/Elektrum.Tests` (`net10.0`, xUnit) — Unit tests using synthetic OpenXML workbooks plus an optional local-fixture integration test for `data/`.
-  - `publish.ps1` — Cleans old release outputs and publishes a compressed self-contained single-file `publish\Elektrum.exe`.
+- **Projects (`DayAhead.sln`):**
+  - `src/DayAhead.Core` (`net10.0`) — Pure .NET class library (models, provider abstractions `IElectricityProvider` / `IUsageFileParser` / `ProviderRegistry`, built-in `Providers/Elektrum/` OpenXML parser and bill calculator, `UsageFileLoader`, usage analytics, spot price service, JSON settings & cache stores). Zero Avalonia dependency.
+  - `src/DayAhead.App` (`net10.0`, `WinExe`, `AssemblyName=DayAhead`) — Avalonia 12 desktop executable with DI, views, ViewModels, custom `CartesianChartCard`, dark theme styles, drag-and-drop file/folder import, and original DayAhead icon assets (`Assets/icon.ico`, `Assets/icon.png`).
+  - `tests/DayAhead.Tests` (`net10.0`, xUnit) — Unit tests using synthetic OpenXML workbooks plus an optional local-fixture integration test for `data/`.
+  - `publish.ps1` — Cleans old release outputs and publishes a compressed self-contained single-file `publish\DayAhead.exe`.
 - **Runtime & UI:**
   - **.NET 10** (`net10.0`), strict C# (`<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`).
-  - **Avalonia UI 12.2** (`Avalonia.Desktop`, `Avalonia.Themes.Fluent`, `Avalonia.Fonts.Inter`, `Avalonia.Controls.DataGrid`). Note: in Avalonia 12, use `PlaceholderText` (not obsolete `Watermark`) on `TextBox`.
-  - **MVVM:** `CommunityToolkit.Mvvm` (`[ObservableObject]`, `[ObservableProperty]`, `[RelayCommand]`). Keep code-behind minimal (e.g. `StorageProvider.OpenFolderPickerAsync` in `MainWindow.axaml.cs`).
+  - **Avalonia UI 12.2** (`Avalonia.Desktop`, `Avalonia.Themes.Fluent`, `Avalonia.Fonts.Inter`, `Avalonia.Controls.DataGrid`). Note: in Avalonia 12, use `PlaceholderText` (not obsolete `Watermark`) on `TextBox`, and `e.DataTransfer` (`DataFormat.File` / `TryGetFiles()`) on `DragEventArgs`.
+  - **MVVM:** `CommunityToolkit.Mvvm` (`[ObservableObject]`, `[ObservableProperty]`, `[RelayCommand]`). Keep code-behind minimal (file/folder pickers and drag-and-drop handlers in `MainWindow.axaml.cs`).
   - **Compiled Bindings:** `<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>` is enabled; declare `x:DataType` on every View and `DataTemplate`.
   - **Charts:** `LiveChartsCore.SkiaSharpView.Avalonia` (LiveCharts2) wrapped in `CartesianChartCard`, supporting both discrete index hover (`TooltipProvider`, `BarHighlight` / `LineCrosshair`) and continuous numeric X-axis snapping (`ContinuousTooltipProvider` + `SnapX`).
   - **Theme:** Dark mode forced (`RequestedThemeVariant="Dark"`), matching Tally's palette (`#141517` canvas, `#1A1B1E` surface, `#25262B` elevated, `#373A40` border, `#1791E8` brand, `#12B886` teal, `#7950F2` violet, `#DFA638` amber). `TextBox` and `ComboBox` both use `MinHeight="34"` and `Padding="10,6"` for uniform alignment.
 
 ---
 
-## Excel Export Format & Parsing Invariants
+## Provider Architecture & Parsing Invariants
 
+- **Extensible Providers (`DayAhead.Core.Providers`):** Each electricity provider implements `IElectricityProvider` (`IUsageFileParser` + `IBillCalculator` + default billing settings & distribution presets) and is registered in `ProviderRegistry` (`App.axaml.cs`). `UsageFileLoader` (`LoadDirectory`, `LoadFiles`, `LoadPaths`) routes candidate files across registered providers and sorts parsed months chronologically.
 - **Pure OpenXML Reader (`ElektrumExcelParser`):** Uses `System.IO.Compression.ZipArchive` + `System.Xml.Linq.XDocument` with zero third-party Excel NuGet dependencies. Resolves the second worksheet via `xl/workbook.xml` + `xl/_rels/workbook.xml.rels` (never hardcodes internal XML paths without fallback).
 - **Sheet 2 Layout (`Detalizēts cenas aprēķins`):**
-  - Header row contains `Objekta EIC`, `Datums, laiks`, `Patēriņš, kWh`, `NPS biržas cena`, `Aprēķinātā maksa`. Files that do not match this schema (or lack a 2nd sheet) are skipped gracefully by `ElektrumDirectoryLoader` (temporary `~$*.xlsx` lock files are ignored silently).
+  - Header row contains `Objekta EIC`, `Datums, laiks`, `Patēriņš, kWh`, `NPS biržas cena`, `Aprēķinātā maksa`. Files that do not match this schema (or lack a 2nd sheet) are skipped gracefully by `UsageFileLoader` (temporary `~$*.xlsx` lock files are ignored silently).
   - Summary rows (`Kopsumma`, `Cena bez tirdzniecības pakalpojuma`) are parsed separately as metadata and never treated as usage intervals.
 - **Period-Ending Timestamps:** Timestamps (`dd.MM.yyyy HH:mm`) represent the **end** of each metering interval. Always compute `PeriodStart = PeriodEnd.AddMinutes(-intervalMinutes)` (auto-detected as 15 or 60 minutes). For example, `01.01.2026 00:00` has `PeriodStart = 31.12.2025 23:45` and belongs to `2025-12`, hour `23`.
 - **Month Attribution:** Filenames typically reflect the billing month (e.g. `2026-01.xlsx` contains December 2025 consumption). Canonical `MonthKey` (`YYYY-MM`) is always derived from the majority `PeriodStart` month in the data.
@@ -48,7 +49,7 @@ Elektrum is a local-first Windows desktop application for analyzing Latvian elec
 
 All rates stored in `BillingSettings` and `ProductRatePeriod` are **excluding VAT** (`EUR`), matching Elektrum invoices. VAT (`VatRatePercent`, default `21%`) is applied once to the monthly taxable subtotal.
 
-### Exact Per-Month Calculation (`BillCalculator`)
+### Exact Per-Month Calculation (`ElektrumBillCalculator` / `IBillCalculator`)
 Each monthly invoice is composed of 5 line items, each rounded individually to 2 decimal places (`MidpointRounding.AwayFromZero`) before summing:
 
 1. **Electricity (`Elektroenerģija`):**
@@ -109,5 +110,5 @@ When updating default rates, adding new Latvian electricity products, or researc
    - Note: Sadales tīkls periodically revises tariff structures (e.g. planned 2027 updates); if distribution tariffs change across the user's multi-year dataset, consider extending `BillingSettings` with effective-dated distribution periods using the same `EffectiveFrom` pattern as `ProductRatePeriod`.
 
 4. **Settings Persistence & Backward Compatibility:**
-   - Stored in `%LocalApplicationData%\Elektrum\settings.json` (`camelCase` JSON, string enum values).
+   - Stored in `%LocalApplicationData%\DayAhead\settings.json` (`camelCase` JSON, string enum values), with one-time read fallback to legacy `%LocalApplicationData%\Elektrum\settings.json`.
    - Never break deserialization of existing `settings.json` files when adding fields—provide sensible defaults on new properties and keep **Reset Defaults** working cleanly in the **Rates & Products** tab.

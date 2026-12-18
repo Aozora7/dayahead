@@ -8,9 +8,9 @@ $outDir = Join-Path $repoRoot "publish"
 Write-Host "Cleaning old release files..."
 $pathsToClean = @(
     $outDir,
-    (Join-Path $repoRoot "src\Elektrum.App\bin\Release"),
-    (Join-Path $repoRoot "src\Elektrum.Core\bin\Release"),
-    (Join-Path $repoRoot "tests\Elektrum.Tests\bin\Release")
+    (Join-Path $repoRoot "src\DayAhead.App\bin\Release"),
+    (Join-Path $repoRoot "src\DayAhead.Core\bin\Release"),
+    (Join-Path $repoRoot "tests\DayAhead.Tests\bin\Release")
 )
 foreach ($p in $pathsToClean) {
     if (Test-Path $p) {
@@ -18,8 +18,8 @@ foreach ($p in $pathsToClean) {
     }
 }
 
-Write-Host "Publishing self-contained single-file Elektrum.exe..."
-dotnet publish (Join-Path $repoRoot "src\Elektrum.App\Elektrum.App.csproj") `
+Write-Host "Publishing self-contained single-file DayAhead.exe..."
+dotnet publish (Join-Path $repoRoot "src\DayAhead.App\DayAhead.App.csproj") `
     -c Release `
     -r win-x64 `
     --self-contained true `
@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-$exe = Get-Item (Join-Path $outDir "Elektrum.exe")
+$exe = Get-Item (Join-Path $outDir "DayAhead.exe")
 $sizeMb = [Math]::Round($exe.Length / 1MB, 2)
 Write-Host ""
 Write-Host "Published: $($exe.FullName) ($sizeMb MB)"
