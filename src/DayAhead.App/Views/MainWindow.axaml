@@ -136,11 +136,16 @@
                 Classes.active="{Binding IsSpotPricesTab}"
                 Command="{Binding SelectTabCommand}"
                 CommandParameter="2" />
+        <Button Content="Price Forecast"
+                Classes="pill"
+                Classes.active="{Binding IsForecastTab}"
+                Command="{Binding SelectTabCommand}"
+                CommandParameter="3" />
         <Button Content="Rates &amp; Products"
                 Classes="pill"
                 Classes.active="{Binding IsRatesTab}"
                 Command="{Binding SelectTabCommand}"
-                CommandParameter="3" />
+                CommandParameter="4" />
       </StackPanel>
     </Border>
 
@@ -157,6 +162,7 @@
           <MultiBinding Converter="{x:Static BoolConverters.And}">
             <Binding Path="!HasData" />
             <Binding Path="!IsSpotPricesTab" />
+            <Binding Path="!IsForecastTab" />
             <Binding Path="!IsRatesTab" />
           </MultiBinding>
         </Border.IsVisible>
@@ -428,7 +434,7 @@
                       Content="Configure Rates &amp; Products →"
                       Classes="subtle"
                       Command="{Binding SelectTabCommand}"
-                      CommandParameter="3"
+                      CommandParameter="4"
                       VerticalAlignment="Center" />
             </Grid>
           </Border>
@@ -740,7 +746,276 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- TAB 3: Rates & Products Configuration -->
+      <!-- TAB 3: Baltic Price Forecast (7-day hourly via nordpool-predict-baltics) -->
+      <ScrollViewer IsVisible="{Binding IsForecastTab}"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel DataContext="{Binding PriceForecast}"
+                    x:DataType="vm:PriceForecastViewModel"
+                    Margin="20,18,20,28"
+                    Spacing="16">
+
+          <!-- Header & Controls Bar -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <StackPanel Grid.Column="0" Spacing="3">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding TitleText}" Classes="page-title" />
+                <Border Classes="badge badge-brand" IsVisible="{Binding HasFreshData}">
+                  <TextBlock Text="{Binding StatusBadgeText}"
+                             Foreground="#4DA8F0"
+                             FontSize="11.5"
+                             FontWeight="SemiBold" />
+                </Border>
+                <Border Classes="badge badge-warning" IsVisible="{Binding !HasFreshData}">
+                  <TextBlock Text="{Binding StatusBadgeText}"
+                             Foreground="{StaticResource WarningBrightBrush}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold" />
+                </Border>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding SubtitleText}" Classes="muted" />
+                <TextBlock Text="{Binding LastUpdatedText}"
+                           Classes="muted"
+                           IsVisible="{Binding LastUpdatedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </StackPanel>
+
+            <!-- Zone, Horizon, Price Mode Toggles & Refresh -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+
+              <!-- Bidding Zone Selector -->
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Content="LV"
+                        Classes="pill"
+                        Classes.active="{Binding IsLvZone}"
+                        Command="{Binding SetZoneCommand}"
+                        CommandParameter="lv" />
+                <Button Content="EE"
+                        Classes="pill"
+                        Classes.active="{Binding IsEeZone}"
+                        Command="{Binding SetZoneCommand}"
+                        CommandParameter="ee" />
+                <Button Content="LT"
+                        Classes="pill"
+                        Classes.active="{Binding IsLtZone}"
+                        Command="{Binding SetZoneCommand}"
+                        CommandParameter="lt" />
+              </StackPanel>
+
+              <Border Width="1" Height="22" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+
+              <!-- Horizon Selector -->
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Content="48h"
+                        Classes="pill"
+                        Classes.active="{Binding IsHours48Range}"
+                        Command="{Binding SetHorizonCommand}"
+                        CommandParameter="48h" />
+                <Button Content="7 Days"
+                        Classes="pill"
+                        Classes.active="{Binding IsSevenDaysRange}"
+                        Command="{Binding SetHorizonCommand}"
+                        CommandParameter="7d" />
+                <Button Content="All"
+                        Classes="pill"
+                        Classes.active="{Binding IsAllRange}"
+                        Command="{Binding SetHorizonCommand}"
+                        CommandParameter="all" />
+              </StackPanel>
+
+              <Border Width="1" Height="22" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+
+              <!-- Price Mode Toggle -->
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Content="Raw"
+                        Classes="pill"
+                        Classes.active="{Binding IsRawMode}"
+                        Command="{Binding SetPriceModeCommand}"
+                        CommandParameter="raw" />
+                <Button Content="Incl. VAT"
+                        Classes="pill"
+                        Classes.active="{Binding IsInclVatMode}"
+                        Command="{Binding SetPriceModeCommand}"
+                        CommandParameter="vat" />
+                <Button Content="Incl. VAT + Fees"
+                        Classes="pill"
+                        Classes.active="{Binding IsInclVatAndFeesMode}"
+                        Command="{Binding SetPriceModeCommand}"
+                        CommandParameter="fees" />
+              </StackPanel>
+
+              <Button Classes="subtle"
+                      Command="{Binding RefreshCommand}"
+                      IsEnabled="{Binding !IsLoading}"
+                      ToolTip.Tip="Fetch latest forecast from nordpool-predict-baltics">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Classes="icon-stroke" Data="{StaticResource IconRefresh}" />
+                  <TextBlock Text="Refresh" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- Error Banner -->
+          <Border IsVisible="{Binding HasError}"
+                  Background="{StaticResource WarningSubtleBgBrush}"
+                  BorderBrush="#5C4418"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12,8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Path Data="{StaticResource IconAlertTriangle}"
+                    Stroke="{StaticResource WarningBrightBrush}"
+                    StrokeThickness="1.7"
+                    Width="16"
+                    Height="16"
+                    Stretch="Uniform"
+                    VerticalAlignment="Center" />
+              <TextBlock Text="{Binding ErrorMessage}"
+                         Foreground="{StaticResource WarningBrightBrush}"
+                         FontSize="12.5"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+
+          <!-- KPI Summary Strip -->
+          <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="12">
+            <Border Grid.Column="0" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding KpiNextHourLabel}" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiNextHourPrice}" Classes="kpi-value" Foreground="#4DA8F0" />
+                <TextBlock Text="{Binding KpiNextHourSlot}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="AVERAGE FORECAST" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiAveragePrice}" Classes="kpi-value" />
+                <TextBlock Text="{Binding KpiAverageSub}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="LOWEST HOUR" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiLowestPrice}" Classes="kpi-value" Foreground="#20C997" />
+                <TextBlock Text="{Binding KpiLowestSlot}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="3" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="HIGHEST HOUR" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiHighestPrice}" Classes="kpi-value" Foreground="#E06666" />
+                <TextBlock Text="{Binding KpiHighestSlot}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="4" Classes="kpi-card">
+              <StackPanel Spacing="4">
+                <TextBlock Text="CHEAPEST 3-HOUR WINDOW" Classes="kpi-label" />
+                <TextBlock Text="{Binding KpiCheapestWindowPrice}" Classes="kpi-value" Foreground="#9775FA" />
+                <TextBlock Text="{Binding KpiCheapestWindowSlot}" Classes="muted" FontSize="11.5" />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- Main Hourly Forecast Chart -->
+          <controls:CartesianChartCard IsVisible="{Binding HasChartData}"
+                                       Series="{Binding PriceSeries}"
+                                       XAxes="{Binding PriceXAxes}"
+                                       YAxes="{Binding PriceYAxes}"
+                                       Sections="{Binding PriceSections}"
+                                       LegendItems="{Binding PriceLegend}"
+                                       ContinuousTooltipProvider="{Binding PriceTooltipProvider}"
+                                       HoverStyle="LineCrosshair"
+                                       ChartHeight="360" />
+
+          <!-- Empty / Loading State -->
+          <Border Classes="card"
+                  Padding="32,28"
+                  IsVisible="{Binding IsEmptyState}">
+            <StackPanel Spacing="10" HorizontalAlignment="Center">
+              <TextBlock Text="No Forecast Data Loaded"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         HorizontalAlignment="Center" />
+              <TextBlock Text="Click Refresh to fetch the latest 7-day Baltic hourly forecast from nordpool-predict-baltics."
+                         Classes="muted"
+                         TextAlignment="Center"
+                         TextWrapping="Wrap"
+                         MaxWidth="460" />
+              <Button Classes="subtle"
+                      Command="{Binding RefreshCommand}"
+                      IsEnabled="{Binding !IsLoading}"
+                      HorizontalAlignment="Center"
+                      Margin="0,4,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Classes="icon-stroke" Data="{StaticResource IconRefresh}" />
+                  <TextBlock Text="Fetch Forecast" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- Daily Forecast Summary Table -->
+          <StackPanel Spacing="8" IsVisible="{Binding HasChartData}">
+            <StackPanel Spacing="1">
+              <TextBlock Text="Daily Forecast Summary" Classes="section-title" />
+              <TextBlock Text="Daily average, minimum, and maximum prices in the selected pricing mode" Classes="muted" />
+            </StackPanel>
+
+            <DataGrid ItemsSource="{Binding DailyRows}"
+                      IsReadOnly="True"
+                      AutoGenerateColumns="False"
+                      CanUserResizeColumns="True"
+                      CanUserSortColumns="False"
+                      MaxHeight="280"
+                      x:DataType="vm:PriceForecastViewModel">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Day" Binding="{Binding DayLabel}" Width="*" MinWidth="130" />
+                <DataGridTextColumn Header="Average" Binding="{Binding AvgPriceText}" Width="*" MinWidth="120" />
+                <DataGridTextColumn Header="Minimum" Binding="{Binding MinPriceText}" Width="*" MinWidth="120" />
+                <DataGridTextColumn Header="Maximum" Binding="{Binding MaxPriceText}" Width="*" MinWidth="120" />
+                <DataGridTextColumn Header="Volatility" Binding="{Binding VolatilityText}" Width="Auto" MinWidth="105" />
+                <DataGridTextColumn Header="Spike Risk" Binding="{Binding SpikeRiskText}" Width="Auto" MinWidth="110" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+
+          <!-- Hourly Forecast Schedule Table -->
+          <StackPanel Spacing="8" IsVisible="{Binding HasChartData}">
+            <StackPanel Spacing="1">
+              <TextBlock Text="Hourly Forecast Schedule" Classes="section-title" />
+              <TextBlock Text="All hours in Riga local time (● marks the current hour; Actual Spot shown where available)" Classes="muted" />
+            </StackPanel>
+
+            <DataGrid ItemsSource="{Binding HourlyRows}"
+                      IsReadOnly="True"
+                      AutoGenerateColumns="False"
+                      CanUserResizeColumns="True"
+                      CanUserSortColumns="False"
+                      MaxHeight="360"
+                      x:DataType="vm:PriceForecastViewModel">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Day" Binding="{Binding DayLabel}" Width="Auto" MinWidth="115" />
+                <DataGridTextColumn Header="Hour" Binding="{Binding TimeRange}" Width="Auto" MinWidth="145" />
+                <DataGridTextColumn Header="Raw (€/kWh)" Binding="{Binding RawPriceText}" Width="*" MinWidth="115" />
+                <DataGridTextColumn Header="Incl. VAT (€/kWh)" Binding="{Binding VatPriceText}" Width="*" MinWidth="125" />
+                <DataGridTextColumn Header="Incl. VAT + Fees (€/kWh)" Binding="{Binding FeesPriceText}" Width="*" MinWidth="150" />
+                <DataGridTextColumn Header="Actual" Binding="{Binding ActualPriceText}" Width="*" MinWidth="115" />
+                <DataGridTextColumn Header="Drivers &amp; Risk" Binding="{Binding DriversText}" Width="1.3*" MinWidth="180" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- TAB 4: Rates & Products Configuration -->
       <ScrollViewer IsVisible="{Binding IsRatesTab}"
                     VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled">

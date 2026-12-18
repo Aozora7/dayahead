@@ -1,6 +1,6 @@
 # DayAhead — Agent Guide
 
-DayAhead is a local-first Windows desktop application for analyzing electricity usage exports (`.xlsx`), visualizing consumption and Nord Pool spot price distributions, calculating itemized electricity bills, and comparing alternative electricity products over time. Built with **C# / .NET 10 + Avalonia UI 12**, following the same stack and visual conventions as `D:\Code\tally`.
+DayAhead is a local-first Windows desktop application for analyzing electricity usage exports (`.xlsx`), visualizing consumption and Nord Pool spot price distributions, calculating itemized electricity bills, and comparing alternative electricity products over time. Built with **C# / .NET 10 + Avalonia UI 12**. 
 
 ---
 
@@ -15,7 +15,7 @@ DayAhead is a local-first Windows desktop application for analyzing electricity 
 ## Solution Structure & Tech Stack
 
 - **Projects (`DayAhead.sln`):**
-  - `src/DayAhead.Core` (`net10.0`) — Pure .NET class library (models, provider abstractions `IElectricityProvider` / `IUsageFileParser` / `ProviderRegistry`, built-in `Providers/Elektrum/` OpenXML parser and bill calculator, `UsageFileLoader`, usage analytics, spot price service, JSON settings & cache stores). Zero Avalonia dependency.
+  - `src/DayAhead.Core` (`net10.0`) — Pure .NET class library (models, provider abstractions `IElectricityProvider` / `IUsageFileParser` / `ProviderRegistry`, built-in `Providers/Elektrum/` OpenXML parser and bill calculator, `UsageFileLoader`, usage analytics, spot price & Baltic forecast services, JSON settings & cache stores). Zero Avalonia dependency.
   - `src/DayAhead.App` (`net10.0`, `WinExe`, `AssemblyName=DayAhead`) — Avalonia 12 desktop executable with DI, views, ViewModels, custom `CartesianChartCard`, dark theme styles, drag-and-drop file/folder import, and original DayAhead icon assets (`Assets/icon.ico`, `Assets/icon.png`).
   - `tests/DayAhead.Tests` (`net10.0`, xUnit) — Unit tests using synthetic OpenXML workbooks plus an optional local-fixture integration test for `data/`.
   - `publish.ps1` — Cleans old release outputs and publishes a compressed self-contained single-file `publish\DayAhead.exe`.

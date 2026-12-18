@@ -27,13 +27,17 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddSingleton(_ => new SettingsStore());
         services.AddSingleton(_ => new SpotPriceCacheStore());
+        services.AddSingleton(_ => new ForecastCacheStore());
         services.AddSingleton<ISpotPriceClient>(_ => new EleringSpotPriceClient());
         services.AddSingleton<ISpotPriceService, SpotPriceService>();
+        services.AddSingleton<IBalticForecastClient>(_ => new BalticForecastClient());
+        services.AddSingleton<IPriceForecastService, PriceForecastService>();
         services.AddSingleton<IElectricityProvider, ElektrumProvider>();
         services.AddSingleton<ProviderRegistry>();
         services.AddSingleton<UsageFileLoader>();
         services.AddSingleton<IBillCalculator>(sp => sp.GetRequiredService<ProviderRegistry>().DefaultProvider.BillCalculator);
         services.AddSingleton<SpotPricesViewModel>();
+        services.AddSingleton<PriceForecastViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
 

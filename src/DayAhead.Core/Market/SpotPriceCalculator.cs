@@ -84,4 +84,41 @@ public static class SpotPriceCalculator
             End: points[bestIdx + slotCount - 1].LocalEnd,
             AveragePriceEurPerKwh: bestAvg);
     }
+
+    /// <summary>
+    /// Finds the cheapest consecutive window of <paramref name="hours"/> 1-hour forecast intervals.
+    /// </summary>
+    public static SpotPriceWindowSummary? FindCheapestHourlyWindow(
+        IReadOnlyList<ForecastHourlyPoint> points,
+        SpotPriceDisplayMode mode,
+        SpotPriceFeeContext fees,
+        int hours = 3)
+    {
+        if (points.Count < hours || hours <= 0)
+            return null;
+
+        double bestAvg = double.MaxValue;
+        int bestIdx = 0;
+
+        for (int i = 0; i <= points.Count - hours; i++)
+        {
+            double sum = 0;
+            for (int j = 0; j < hours; j++)
+            {
+                sum += ComputePrice(points[i + j].PredictedEurPerKwh, mode, fees);
+            }
+
+            double avg = sum / hours;
+            if (avg < bestAvg)
+            {
+                bestAvg = avg;
+                bestIdx = i;
+            }
+        }
+
+        return new SpotPriceWindowSummary(
+            Start: points[bestIdx].LocalStart,
+            End: points[bestIdx + hours - 1].LocalEnd,
+            AveragePriceEurPerKwh: bestAvg);
+    }
 }

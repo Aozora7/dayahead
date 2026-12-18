@@ -71,37 +71,47 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ];
 
     public SpotPricesViewModel SpotPrices { get; }
+    public PriceForecastViewModel PriceForecast { get; }
 
     public MainWindowViewModel(
         SettingsStore settingsStore,
         ProviderRegistry providerRegistry,
         UsageFileLoader usageFileLoader,
-        SpotPricesViewModel spotPrices)
+        SpotPricesViewModel spotPrices,
+        PriceForecastViewModel priceForecast)
     {
         _settingsStore = settingsStore;
         _providerRegistry = providerRegistry;
         _usageFileLoader = usageFileLoader;
         SpotPrices = spotPrices;
+        PriceForecast = priceForecast;
         SpotPrices.PreferencesChanged += () => SaveAppSettings();
+        PriceForecast.PreferencesChanged += () => SaveAppSettings();
     }
 
-    // Navigation Tabs: 0 = Usage & Charts, 1 = Bills & Comparison, 2 = Spot Prices, 3 = Rates & Products
+    // Navigation Tabs: 0 = Usage & Charts, 1 = Bills & Comparison, 2 = Spot Prices, 3 = Price Forecast, 4 = Rates & Products
     [ObservableProperty] private int _activeTabIndex;
     public bool IsUsageTab => ActiveTabIndex == 0;
     public bool IsBillsTab => ActiveTabIndex == 1;
     public bool IsSpotPricesTab => ActiveTabIndex == 2;
-    public bool IsRatesTab => ActiveTabIndex == 3;
+    public bool IsForecastTab => ActiveTabIndex == 3;
+    public bool IsRatesTab => ActiveTabIndex == 4;
 
     partial void OnActiveTabIndexChanged(int value)
     {
         OnPropertyChanged(nameof(IsUsageTab));
         OnPropertyChanged(nameof(IsBillsTab));
         OnPropertyChanged(nameof(IsSpotPricesTab));
+        OnPropertyChanged(nameof(IsForecastTab));
         OnPropertyChanged(nameof(IsRatesTab));
 
         if (value == 2)
         {
             _ = SpotPrices.EnsureLoadedAsync();
+        }
+        else if (value == 3)
+        {
+            _ = PriceForecast.EnsureLoadedAsync();
         }
     }
 
@@ -486,7 +496,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 TimeOfDayMode = IsTimeOfDayTotalMode ? "total" : "avg",
                 TrendMetric = TrendMetric,
                 SpotPriceDayRange = SpotPrices.SelectedDayRange,
-                SpotPriceDisplayMode = SpotPrices.SelectedPriceMode
+                SpotPriceDisplayMode = SpotPrices.SelectedPriceMode,
+                ForecastZone = PriceForecast.SelectedZone,
+                ForecastHorizon = PriceForecast.SelectedHorizon,
+                ForecastDisplayMode = PriceForecast.SelectedPriceMode
             }
         });
     }
@@ -504,6 +517,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsTrendPrice = metric == "price";
 
         SpotPrices.ApplyPreferences(prefs.SpotPriceDayRange, prefs.SpotPriceDisplayMode);
+        PriceForecast.ApplyPreferences(prefs.ForecastZone, prefs.ForecastHorizon, prefs.ForecastDisplayMode);
     }
 
     private void LoadBillingSettingsIntoEditor(BillingSettings settings)
@@ -706,6 +720,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         double referenceKwh = _loadedMonths.Count > 0 ? _loadedMonths[^1].TotalKwh : 150.0;
         SpotPrices.UpdateBillingContext(_billingSettings, referenceKwh);
+        PriceForecast.UpdateBillingContext(_billingSettings, referenceKwh);
     }
 
     partial void OnSelectedPeriodChanged(PeriodOption? value)

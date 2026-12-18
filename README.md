@@ -18,6 +18,9 @@ An independent, local-first Windows desktop application for analyzing electricit
 - **Live Day-Ahead Spot Prices**
   - Fetches 15-minute Nord Pool day-ahead prices for Latvia (LV) from the public [Elering](https://dashboard.elering.ee/) API with local caching for today and tomorrow
   - Switch between **Raw**, **Incl. VAT**, and **Incl. VAT + Fees** pricing modes and locate the cheapest consecutive consumption windows
+- **Baltic Price Forecast**
+  - Fetches 7-day hourly spot price forecasts for **LV**, **EE**, and **LT** from [`nordpool-predict-baltics`](https://github.com/Aozora7/nordpool-predict-baltics) with per-zone local caching
+  - Toggle between **48h / 7 Days / All** horizons and **Raw / Incl. VAT / Incl. VAT + Fees** modes, overlay actual spot prices where available, inspect cheapest 3-hour windows, and review daily summaries and spike-risk drivers
 - **Flexible File Import**
   - **Open Folder…** to load an entire directory of exports
   - **Add Files…** to append individual export files

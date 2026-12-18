@@ -138,6 +138,9 @@ public sealed record ChartPreferences
     public string TrendMetric { get; init; } = "kwh";
     public SpotPriceDayRange SpotPriceDayRange { get; init; } = SpotPriceDayRange.Both;
     public SpotPriceDisplayMode SpotPriceDisplayMode { get; init; } = SpotPriceDisplayMode.Raw;
+    public string ForecastZone { get; init; } = "lv";
+    public ForecastHorizonRange ForecastHorizon { get; init; } = ForecastHorizonRange.SevenDays;
+    public SpotPriceDisplayMode ForecastDisplayMode { get; init; } = SpotPriceDisplayMode.Raw;
 }
 
 public sealed record AppSettings
