@@ -23,6 +23,9 @@ public sealed record ForecastHourlyPoint(
 {
     public DateTime LocalEnd => LocalStart.AddHours(1);
     public DateOnly LocalDate => DateOnly.FromDateTime(LocalStart);
+    public bool HasActual => ActualCkwh.HasValue;
+    public double EffectiveCkwh => ActualCkwh ?? PredictedCkwh;
+    public double EffectiveEurPerKwh => EffectiveCkwh / 100.0;
     public double PredictedEurPerKwh => PredictedCkwh / 100.0;
     public double PredictedUnscaledEurPerKwh => PredictedUnscaledCkwh / 100.0;
     public double? ActualEurPerKwh => ActualCkwh.HasValue ? ActualCkwh.Value / 100.0 : null;

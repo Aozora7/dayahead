@@ -86,7 +86,8 @@ public static class SpotPriceCalculator
     }
 
     /// <summary>
-    /// Finds the cheapest consecutive window of <paramref name="hours"/> 1-hour forecast intervals.
+    /// Finds the cheapest consecutive window of <paramref name="hours"/> 1-hour intervals,
+    /// using published actual spot prices where available and predicted prices otherwise.
     /// </summary>
     public static SpotPriceWindowSummary? FindCheapestHourlyWindow(
         IReadOnlyList<ForecastHourlyPoint> points,
@@ -105,7 +106,7 @@ public static class SpotPriceCalculator
             double sum = 0;
             for (int j = 0; j < hours; j++)
             {
-                sum += ComputePrice(points[i + j].PredictedEurPerKwh, mode, fees);
+                sum += ComputePrice(points[i + j].EffectiveEurPerKwh, mode, fees);
             }
 
             double avg = sum / hours;

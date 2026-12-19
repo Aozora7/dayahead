@@ -19,6 +19,7 @@ namespace DayAhead.App.ViewModels;
 
 public sealed record ForecastDailyDisplayRow(
     string DayLabel,
+    string SourceText,
     string AvgPriceText,
     string MinPriceText,
     string MaxPriceText,
@@ -28,13 +29,95 @@ public sealed record ForecastDailyDisplayRow(
 public sealed record ForecastHourlyDisplayRow(
     string DayLabel,
     string TimeRange,
+    string SourceText,
     string RawPriceText,
     string VatPriceText,
     string FeesPriceText,
-    string ActualPriceText,
     string DriversText,
     bool IsCurrentSlot,
     bool IsSpikeRisk);
+
+internal static class ForecastSeriesPartitioner
+{
+    public static (List<ObservablePoint> ActualPoints, List<ObservablePoint> ForecastPoints) SplitByActual(
+        IReadOnlyList<double> values,
+        IReadOnlyList<bool> isActual)
+    {
+        var actual = new List<ObservablePoint>();
+        var forecast = new List<ObservablePoint>();
+
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (i > 0 && isActual[i] != isActual[i - 1])
+            {
+                double midX = i - 0.5;
+                double midY = Math.Round((values[i - 1] + values[i]) / 2.0, 5);
+
+                if (isActual[i - 1])
+                {
+                    actual.Add(new ObservablePoint(midX, midY));
+                    actual.Add(new ObservablePoint(midX, null));
+                    forecast.Add(new ObservablePoint(midX, midY));
+                }
+                else
+                {
+                    forecast.Add(new ObservablePoint(midX, midY));
+                    forecast.Add(new ObservablePoint(midX, null));
+                    actual.Add(new ObservablePoint(midX, midY));
+                }
+            }
+
+            if (isActual[i])
+                actual.Add(new ObservablePoint(i, values[i]));
+            else
+                forecast.Add(new ObservablePoint(i, values[i]));
+        }
+
+        if (actual.Count > 0 && actual[^1].Y is null)
+            actual.RemoveAt(actual.Count - 1);
+        if (forecast.Count > 0 && forecast[^1].Y is null)
+            forecast.RemoveAt(forecast.Count - 1);
+
+        return (actual, forecast);
+    }
+
+    public static List<(double StartX, double EndX)> FindForecastSpans(IReadOnlyList<bool> isActual)
+    {
+        var spans = new List<(double StartX, double EndX)>();
+        int i = 0;
+        while (i < isActual.Count)
+        {
+            if (isActual[i])
+            {
+                i++;
+                continue;
+            }
+
+            int startIdx = i;
+            while (i < isActual.Count && !isActual[i])
+                i++;
+            int endIdx = i - 1;
+
+            double startX = startIdx > 0 ? startIdx - 0.5 : 0.0;
+            double endX = endIdx < isActual.Count - 1 ? endIdx + 0.5 : Math.Max(1, isActual.Count - 1);
+            spans.Add((startX, endX));
+        }
+
+        return spans;
+    }
+
+    public static List<double> FindTransitionBoundaries(IReadOnlyList<bool> isActual)
+    {
+        var boundaries = new List<double>();
+        for (int i = 1; i < isActual.Count; i++)
+        {
+            if (isActual[i] != isActual[i - 1])
+                boundaries.Add(i - 0.5);
+        }
+
+        return boundaries;
+    }
+}
 
 public sealed partial class PriceForecastViewModel : ObservableObject
 {
@@ -348,9 +431,18 @@ public sealed partial class PriceForecastViewModel : ObservableObject
             ? $"{displayed[0].LocalStart:ddd dd MMM} – {displayed[^1].LocalStart:ddd dd MMM}"
             : $"{SelectedZone.ToUpperInvariant()} forecast";
 
+        bool hasAnyActual = displayed.Any(p => p.HasActual);
+        bool hasAnyForecast = displayed.Any(p => !p.HasActual);
+        string rawModeLabel = (hasAnyActual, hasAnyForecast) switch
+        {
+            (true, true) => "Raw actual & forecast (excl. VAT)",
+            (true, false) => "Raw actual spot (excl. VAT)",
+            _ => "Raw forecast (excl. VAT)"
+        };
+
         string modePart = SelectedPriceMode switch
         {
-            SpotPriceDisplayMode.Raw => "Raw forecast (excl. VAT)",
+            SpotPriceDisplayMode.Raw => rawModeLabel,
             SpotPriceDisplayMode.InclVat => $"Incl. {fees.VatRatePercent:0.##}% VAT",
             SpotPriceDisplayMode.InclVatAndFees =>
                 $"Incl. {fees.VatRatePercent:0.##}% VAT + €{fees.DistributionDeliveryEurPerKwh:0.00000} delivery + €{fees.TradingFeeEurPerKwh:0.00000} trading",
@@ -375,11 +467,13 @@ public sealed partial class PriceForecastViewModel : ObservableObject
         if (currentOrNext is not null)
         {
             bool isNow = currentOrNext.StartUtc <= nowUtc && nowUtc < currentOrNext.StartUtc.AddHours(1);
-            KpiNextHourLabel = isNow ? "CURRENT HOUR FORECAST" : "NEXT FORECAST HOUR";
-            double val = SpotPriceCalculator.ComputePrice(currentOrNext.PredictedEurPerKwh, SelectedPriceMode, fees);
+            KpiNextHourLabel = isNow
+                ? (currentOrNext.HasActual ? "CURRENT HOUR (ACTUAL)" : "CURRENT HOUR (FORECAST)")
+                : (currentOrNext.HasActual ? "NEXT HOUR (ACTUAL)" : "NEXT HOUR (FORECAST)");
+            double val = SpotPriceCalculator.ComputePrice(currentOrNext.EffectiveEurPerKwh, SelectedPriceMode, fees);
             KpiNextHourPrice = FormatPrice(val);
             string dayPrefix = FormatDayPrefix(currentOrNext.LocalDate, today, tomorrow);
-            string spikeSuffix = currentOrNext.SpikeRisk ? " · Spike risk" : string.Empty;
+            string spikeSuffix = (!currentOrNext.HasActual && currentOrNext.SpikeRisk) ? " · Spike risk" : string.Empty;
             KpiNextHourSlot = $"{(isNow ? "Now" : dayPrefix.TrimEnd())} · {currentOrNext.LocalStart:HH:mm}–{currentOrNext.LocalEnd:HH:mm}{spikeSuffix}";
         }
         else
@@ -403,19 +497,24 @@ public sealed partial class PriceForecastViewModel : ObservableObject
         }
 
         var computed = displayed
-            .Select(p => (Point: p, Value: SpotPriceCalculator.ComputePrice(p.PredictedEurPerKwh, SelectedPriceMode, fees)))
+            .Select(p => (Point: p, Value: SpotPriceCalculator.ComputePrice(p.EffectiveEurPerKwh, SelectedPriceMode, fees)))
             .ToList();
 
         double avg = computed.Average(x => x.Value);
         var minItem = computed.MinBy(x => x.Value);
         var maxItem = computed.MaxBy(x => x.Value);
         int dayCount = displayed.Select(p => p.LocalDate).Distinct().Count();
-        int spikeCount = displayed.Count(p => p.SpikeRisk);
+        int spikeCount = displayed.Count(p => !p.HasActual && p.SpikeRisk);
+        int actualCount = displayed.Count(p => p.HasActual);
+        int forecastCount = displayed.Count - actualCount;
 
         KpiAveragePrice = FormatPrice(avg);
-        KpiAverageSub = spikeCount > 0
-            ? $"{displayed.Count} h ({dayCount} d) · {spikeCount} spike-risk h"
-            : $"{displayed.Count} hours · {dayCount} {(dayCount == 1 ? "day" : "days")}";
+        if (spikeCount > 0)
+            KpiAverageSub = $"{displayed.Count} h ({dayCount} d) · {spikeCount} spike-risk h";
+        else if (actualCount > 0 && forecastCount > 0)
+            KpiAverageSub = $"{actualCount} h actual · {forecastCount} h forecast";
+        else
+            KpiAverageSub = $"{displayed.Count} hours · {dayCount} {(dayCount == 1 ? "day" : "days")}";
 
         KpiLowestPrice = FormatPrice(minItem.Value);
         KpiLowestSlot = FormatSlotLabel(minItem.Point, today, tomorrow);
@@ -455,51 +554,42 @@ public sealed partial class PriceForecastViewModel : ObservableObject
             return;
         }
 
+        bool[] isActual = displayed.Select(p => p.HasActual).ToArray();
+        bool hasAnyActual = isActual.Any(a => a);
+        bool hasAnyForecast = isActual.Any(a => !a);
+
         var yValues = displayed
-            .Select(p => Math.Round(SpotPriceCalculator.ComputePrice(p.PredictedEurPerKwh, SelectedPriceMode, fees), 5))
+            .Select(p => Math.Round(SpotPriceCalculator.ComputePrice(p.EffectiveEurPerKwh, SelectedPriceMode, fees), 5))
             .ToArray();
 
         var vatStroke = ChartHelpers.ParseSkColor("#DFA638");
-        var vatFill = ChartHelpers.ParseSkColor("#4A3B1E");
-        var priceStroke = ChartHelpers.ParseSkColor("#1791E8");
-        var priceFill = ChartHelpers.ParseSkColor("#183F61");
+        var vatActualFill = ChartHelpers.ParseSkColor("#4A3B1E");
+        var vatForecastFill = ChartHelpers.ParseSkColor("#42351C");
+        var actualStroke = ChartHelpers.ParseSkColor("#1791E8");
+        var actualFill = ChartHelpers.ParseSkColor("#183F61");
+        var forecastStroke = ChartHelpers.ParseSkColor("#9775FA");
+        var forecastFill = ChartHelpers.ParseSkColor("#2D2348");
         var feesStroke = ChartHelpers.ParseSkColor("#12B886");
         var feesFill = ChartHelpers.ParseSkColor("#15473C");
-        var actualStroke = ChartHelpers.ParseSkColor("#9775FA");
+        var forecastBgTint = new SKColor(151, 117, 250, 18);
 
         bool includeFeesBand = SelectedPriceMode == SpotPriceDisplayMode.InclVatAndFees;
         bool includeVatBand = SelectedPriceMode is SpotPriceDisplayMode.InclVat or SpotPriceDisplayMode.InclVatAndFees;
         double feeBase = includeFeesBand ? fees.VariableFeesExclVatEurPerKwh : 0.0;
 
-        var vatTopPts = new ObservablePoint[displayed.Count];
-        var priceTopPts = new ObservablePoint[displayed.Count];
+        var preVatValues = new double[displayed.Count];
         var feesTopPts = new ObservablePoint[displayed.Count];
-        var actualPts = new List<ObservablePoint>(displayed.Count);
-        bool hasAnyActual = false;
 
         for (int i = 0; i < displayed.Count; i++)
         {
-            double raw = displayed[i].PredictedEurPerKwh;
-            double total = yValues[i];
+            double raw = displayed[i].EffectiveEurPerKwh;
             double preVat = Math.Round(feeBase + raw, 5);
             double feesTop = includeFeesBand
                 ? Math.Round(Math.Clamp(feeBase, 0.0, Math.Max(0.0, preVat)), 5)
                 : 0.0;
 
-            vatTopPts[i] = new ObservablePoint(i, total);
-            priceTopPts[i] = new ObservablePoint(i, preVat);
+            preVatValues[i] = preVat;
             feesTopPts[i] = new ObservablePoint(i, feesTop);
-
-            if (displayed[i].ActualEurPerKwh is { } actualRaw)
-            {
-                hasAnyActual = true;
-                double actualConverted = Math.Round(SpotPriceCalculator.ComputePrice(actualRaw, SelectedPriceMode, fees), 5);
-                actualPts.Add(new ObservablePoint(i, actualConverted));
-            }
-            else
-            {
-                actualPts.Add(new ObservablePoint(i, null));
-            }
         }
 
         var seriesList = new List<ISeries>();
@@ -507,34 +597,86 @@ public sealed partial class PriceForecastViewModel : ObservableObject
 
         if (includeVatBand)
         {
+            var (actualVatPts, forecastVatPts) = ForecastSeriesPartitioner.SplitByActual(yValues, isActual);
+            if (actualVatPts.Count > 0)
+            {
+                seriesList.Add(new LineSeries<ObservablePoint>
+                {
+                    Name = $"VAT ({fees.VatRatePercent:0.##}%)",
+                    Values = actualVatPts,
+                    ZIndex = 1,
+                    Stroke = new SolidColorPaint(vatStroke) { StrokeThickness = 2.0f },
+                    Fill = new SolidColorPaint(vatActualFill),
+                    GeometrySize = 0,
+                    GeometryFill = null,
+                    GeometryStroke = null,
+                    LineSmoothness = 0
+                });
+            }
+
+            if (forecastVatPts.Count > 0)
+            {
+                seriesList.Add(new LineSeries<ObservablePoint>
+                {
+                    Name = $"VAT Forecast ({fees.VatRatePercent:0.##}%)",
+                    Values = forecastVatPts,
+                    ZIndex = 1,
+                    Stroke = new SolidColorPaint(vatStroke)
+                    {
+                        StrokeThickness = 2.0f,
+                        PathEffect = new DashEffect([6, 3])
+                    },
+                    Fill = new SolidColorPaint(vatForecastFill),
+                    GeometrySize = 0,
+                    GeometryFill = null,
+                    GeometryStroke = null,
+                    LineSmoothness = 0
+                });
+            }
+
+            legendList.Add(new ChartLegendItem(AmberBrush, $"VAT ({fees.VatRatePercent:0.##}%)"));
+        }
+
+        var (actualPricePts, forecastPricePts) = ForecastSeriesPartitioner.SplitByActual(preVatValues, isActual);
+        float energyStrokeWidth = includeVatBand ? 1.5f : 2.2f;
+
+        if (actualPricePts.Count > 0)
+        {
             seriesList.Add(new LineSeries<ObservablePoint>
             {
-                Name = $"VAT ({fees.VatRatePercent:0.##}%)",
-                Values = vatTopPts,
-                ZIndex = 1,
-                Stroke = new SolidColorPaint(vatStroke) { StrokeThickness = 2.0f },
-                Fill = new SolidColorPaint(vatFill),
+                Name = "Actual Spot",
+                Values = actualPricePts,
+                ZIndex = 2,
+                Stroke = new SolidColorPaint(actualStroke) { StrokeThickness = energyStrokeWidth },
+                Fill = new SolidColorPaint(actualFill),
                 GeometrySize = 0,
                 GeometryFill = null,
                 GeometryStroke = null,
                 LineSmoothness = 0
             });
-            legendList.Add(new ChartLegendItem(AmberBrush, $"VAT ({fees.VatRatePercent:0.##}%)"));
+            legendList.Add(new ChartLegendItem(BrandBrush, "Actual Spot"));
         }
 
-        seriesList.Add(new LineSeries<ObservablePoint>
+        if (forecastPricePts.Count > 0)
         {
-            Name = "Forecast",
-            Values = priceTopPts,
-            ZIndex = 2,
-            Stroke = new SolidColorPaint(priceStroke) { StrokeThickness = includeVatBand ? 1.5f : 2.2f },
-            Fill = new SolidColorPaint(priceFill),
-            GeometrySize = 0,
-            GeometryFill = null,
-            GeometryStroke = null,
-            LineSmoothness = 0
-        });
-        legendList.Add(new ChartLegendItem(BrandBrush, "Forecast"));
+            seriesList.Add(new LineSeries<ObservablePoint>
+            {
+                Name = "Forecast",
+                Values = forecastPricePts,
+                ZIndex = 2,
+                Stroke = new SolidColorPaint(forecastStroke)
+                {
+                    StrokeThickness = energyStrokeWidth,
+                    PathEffect = new DashEffect([6, 3])
+                },
+                Fill = new SolidColorPaint(forecastFill),
+                GeometrySize = 0,
+                GeometryFill = null,
+                GeometryStroke = null,
+                LineSmoothness = 0
+            });
+            legendList.Add(new ChartLegendItem(VioletBrush, "Forecast"));
+        }
 
         if (includeFeesBand)
         {
@@ -551,23 +693,6 @@ public sealed partial class PriceForecastViewModel : ObservableObject
                 LineSmoothness = 0
             });
             legendList.Add(new ChartLegendItem(TealBrush, "Fees (Delivery + Trading)"));
-        }
-
-        if (hasAnyActual)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "Actual Spot",
-                Values = actualPts,
-                ZIndex = 4,
-                Stroke = new SolidColorPaint(actualStroke) { StrokeThickness = 2.0f },
-                Fill = null,
-                GeometrySize = 0,
-                GeometryFill = null,
-                GeometryStroke = null,
-                LineSmoothness = 0
-            });
-            legendList.Add(new ChartLegendItem(VioletBrush, "Actual Spot"));
         }
 
         int nowIdx = -1;
@@ -618,26 +743,47 @@ public sealed partial class PriceForecastViewModel : ObservableObject
             }
         ];
 
-        double minVal = Math.Min(yValues.Min(), priceTopPts.Min(p => p.Y ?? 0));
-        double maxVal = yValues.Max();
-        foreach (var pt in actualPts)
-        {
-            if (pt.Y is { } ay)
-            {
-                if (ay < minVal) minVal = ay;
-                if (ay > maxVal) maxVal = ay;
-            }
-        }
+        double minVal = Math.Min(yValues.Min(), preVatValues.Min());
+        double maxVal = Math.Max(yValues.Max(), preVatValues.Max());
 
         var (yAxes, minY) = ChartHelpers.BuildNumericYAxis(maxVal, ChartHelpers.FormatPriceTick, minVal);
         PriceYAxes = yAxes;
 
         var sections = ChartHelpers.BuildAxisSpineSections(0, minY);
 
-        // Midnight day separators
+        if (hasAnyActual && hasAnyForecast)
+        {
+            foreach (var (startX, endX) in ForecastSeriesPartitioner.FindForecastSpans(isActual))
+            {
+                sections.Add(new RectangularSection
+                {
+                    Xi = startX,
+                    Xj = endX,
+                    ZIndex = -2,
+                    Fill = new SolidColorPaint(forecastBgTint)
+                });
+            }
+
+            foreach (double boundaryX in ForecastSeriesPartitioner.FindTransitionBoundaries(isActual))
+            {
+                sections.Add(new RectangularSection
+                {
+                    Xi = boundaryX,
+                    Xj = boundaryX,
+                    ZIndex = 10,
+                    Stroke = new SolidColorPaint(forecastStroke)
+                    {
+                        StrokeThickness = 1.6f,
+                        PathEffect = new DashEffect([5, 3])
+                    }
+                });
+            }
+        }
+
+        // Midnight day separators (skip boundaries that already have a transition divider)
         for (int i = 1; i < displayed.Count; i++)
         {
-            if (displayed[i].LocalStart.Hour == 0)
+            if (displayed[i].LocalStart.Hour == 0 && isActual[i] == isActual[i - 1])
             {
                 sections.Add(new RectangularSection
                 {
@@ -670,19 +816,21 @@ public sealed partial class PriceForecastViewModel : ObservableObject
 
         PriceSections = sections;
 
-        var topMarkerBrush = includeVatBand ? AmberBrush : BrandBrush;
         PriceTooltipProvider = dataX =>
         {
             int idx = Math.Clamp((int)Math.Round(dataX), 0, displayed.Count - 1);
             var p = displayed[idx];
+            bool isActualPoint = p.HasActual;
 
-            double rawVal = p.PredictedEurPerKwh;
+            double rawVal = p.EffectiveEurPerKwh;
             double totalVal = yValues[idx];
             double preVatVal = feeBase + rawVal;
             double vatPart = includeVatBand ? totalVal - preVatVal : 0.0;
 
             string dayLabel = FormatDayName(p.LocalDate, today, tomorrow);
-            string headerSuffix = p.SpikeRisk ? " · Spike risk" : string.Empty;
+            string headerSuffix = isActualPoint
+                ? " · Actual"
+                : (p.SpikeRisk ? " · Forecast · Spike risk" : " · Forecast");
 
             var rows = new List<ChartTooltipRow>();
             if (includeVatBand)
@@ -691,7 +839,10 @@ public sealed partial class PriceForecastViewModel : ObservableObject
                 rows.Add(new ChartTooltipRow(AmberBrush, $"VAT ({fees.VatRatePercent:0.##}%)", FormatPrice(vatPart)));
             }
 
-            rows.Add(new ChartTooltipRow(BrandBrush, "Forecast", $"{FormatPrice(rawVal)}  ({p.PredictedCkwh:N2} c/kWh)"));
+            rows.Add(new ChartTooltipRow(
+                isActualPoint ? BrandBrush : VioletBrush,
+                isActualPoint ? "Actual spot" : "Forecast",
+                $"{FormatPrice(rawVal)}  ({p.EffectiveCkwh:N2} c/kWh)"));
 
             if (includeFeesBand)
             {
@@ -705,13 +856,7 @@ public sealed partial class PriceForecastViewModel : ObservableObject
                 rows.Add(new ChartTooltipRow(TealBrush, "Incl. VAT + fees", FormatPrice(feesTotal)));
             }
 
-            if (p.ActualEurPerKwh is { } actualRaw)
-            {
-                double actualDisplayed = SpotPriceCalculator.ComputePrice(actualRaw, SelectedPriceMode, fees);
-                rows.Add(new ChartTooltipRow(VioletBrush, "Actual spot", $"{FormatPrice(actualDisplayed)}  ({p.ActualCkwh!.Value:N2} c/kWh)"));
-            }
-
-            if (p.SpikeRisk && Math.Abs(p.PredictedCkwh - p.PredictedUnscaledCkwh) > 0.01)
+            if (!isActualPoint && p.SpikeRisk && Math.Abs(p.PredictedCkwh - p.PredictedUnscaledCkwh) > 0.01)
             {
                 double unscaledConverted = SpotPriceCalculator.ComputePrice(p.PredictedUnscaledEurPerKwh, SelectedPriceMode, fees);
                 rows.Add(new ChartTooltipRow(MutedBrush, "Unscaled base", FormatPrice(unscaledConverted)));
@@ -723,12 +868,8 @@ public sealed partial class PriceForecastViewModel : ObservableObject
                 rows.Add(new ChartTooltipRow(MutedBrush, "Drivers", driverText));
             }
 
-            var markers = new List<ChartHoverMarker> { new(totalVal, topMarkerBrush) };
-            if (p.ActualEurPerKwh is { } actualForMarker)
-            {
-                double actualY = SpotPriceCalculator.ComputePrice(actualForMarker, SelectedPriceMode, fees);
-                markers.Add(new ChartHoverMarker(actualY, VioletBrush));
-            }
+            var markerBrush = includeVatBand ? AmberBrush : (isActualPoint ? BrandBrush : VioletBrush);
+            var markers = new List<ChartHoverMarker> { new(totalVal, markerBrush) };
 
             return new ChartTooltipData(
                 Header: $"{dayLabel} · {p.LocalStart:HH:mm} – {p.LocalEnd:HH:mm}{headerSuffix}",
@@ -749,21 +890,32 @@ public sealed partial class PriceForecastViewModel : ObservableObject
         foreach (var group in displayed.GroupBy(p => p.LocalDate).OrderBy(g => g.Key))
         {
             var pts = group.ToList();
-            var values = pts.Select(p => SpotPriceCalculator.ComputePrice(p.PredictedEurPerKwh, SelectedPriceMode, fees)).ToList();
+            var values = pts.Select(p => SpotPriceCalculator.ComputePrice(p.EffectiveEurPerKwh, SelectedPriceMode, fees)).ToList();
             double avg = values.Average();
             double min = values.Min();
             double max = values.Max();
-            double? maxVol = pts.Where(p => p.VolatileLikelihood.HasValue).Select(p => p.VolatileLikelihood!.Value).DefaultIfEmpty().Max();
-            bool hasVol = pts.Any(p => p.VolatileLikelihood.HasValue);
-            int spikeHours = pts.Count(p => p.SpikeRisk);
+
+            int actualCount = pts.Count(p => p.HasActual);
+            string sourceText = actualCount == pts.Count ? "Actual" : actualCount > 0 ? "Partial" : "Forecast";
+
+            var forecastPts = pts.Where(p => !p.HasActual).ToList();
+            bool hasVol = forecastPts.Any(p => p.VolatileLikelihood.HasValue);
+            double maxVol = hasVol
+                ? forecastPts.Where(p => p.VolatileLikelihood.HasValue).Max(p => p.VolatileLikelihood!.Value)
+                : 0.0;
+            int spikeHours = forecastPts.Count(p => p.SpikeRisk);
+            string spikeRiskText = forecastPts.Count == 0
+                ? "—"
+                : (spikeHours > 0 ? $"{spikeHours} h" : "None");
 
             DailyRows.Add(new ForecastDailyDisplayRow(
                 DayLabel: FormatDayName(group.Key, today, tomorrow),
+                SourceText: sourceText,
                 AvgPriceText: FormatPrice(avg),
                 MinPriceText: FormatPrice(min),
                 MaxPriceText: FormatPrice(max),
-                VolatilityText: hasVol ? $"{maxVol!.Value * 100.0:0}%" : "—",
-                SpikeRiskText: spikeHours > 0 ? $"{spikeHours} h" : "None"));
+                VolatilityText: hasVol ? $"{maxVol * 100.0:0}%" : "—",
+                SpikeRiskText: spikeRiskText));
         }
     }
 
@@ -778,17 +930,14 @@ public sealed partial class PriceForecastViewModel : ObservableObject
 
         foreach (var p in displayed)
         {
-            double rawVal = SpotPriceCalculator.ComputePrice(p.PredictedEurPerKwh, SpotPriceDisplayMode.Raw, fees);
-            double vatVal = SpotPriceCalculator.ComputePrice(p.PredictedEurPerKwh, SpotPriceDisplayMode.InclVat, fees);
-            double feesVal = SpotPriceCalculator.ComputePrice(p.PredictedEurPerKwh, SpotPriceDisplayMode.InclVatAndFees, fees);
+            double rawVal = SpotPriceCalculator.ComputePrice(p.EffectiveEurPerKwh, SpotPriceDisplayMode.Raw, fees);
+            double vatVal = SpotPriceCalculator.ComputePrice(p.EffectiveEurPerKwh, SpotPriceDisplayMode.InclVat, fees);
+            double feesVal = SpotPriceCalculator.ComputePrice(p.EffectiveEurPerKwh, SpotPriceDisplayMode.InclVatAndFees, fees);
             bool isNow = p.StartUtc <= nowUtc && nowUtc < p.StartUtc.AddHours(1);
-
-            string actualText = p.ActualEurPerKwh is { } actualRaw
-                ? FormatPrice(SpotPriceCalculator.ComputePrice(actualRaw, SelectedPriceMode, fees))
-                : "—";
+            bool effectiveSpikeRisk = !p.HasActual && p.SpikeRisk;
 
             string drivers = FormatDrivers(p);
-            if (p.SpikeRisk)
+            if (effectiveSpikeRisk)
             {
                 drivers = string.IsNullOrEmpty(drivers) ? "Spike risk" : $"Spike risk · {drivers}";
             }
@@ -800,13 +949,13 @@ public sealed partial class PriceForecastViewModel : ObservableObject
             HourlyRows.Add(new ForecastHourlyDisplayRow(
                 DayLabel: FormatDayName(p.LocalDate, today, tomorrow),
                 TimeRange: timeRange,
+                SourceText: p.HasActual ? "Actual" : "Forecast",
                 RawPriceText: FormatPrice(rawVal),
                 VatPriceText: FormatPrice(vatVal),
                 FeesPriceText: FormatPrice(feesVal),
-                ActualPriceText: actualText,
                 DriversText: string.IsNullOrEmpty(drivers) ? "—" : drivers,
                 IsCurrentSlot: isNow,
-                IsSpikeRisk: p.SpikeRisk));
+                IsSpikeRisk: effectiveSpikeRisk));
         }
     }
 
